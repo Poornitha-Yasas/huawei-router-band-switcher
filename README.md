@@ -1,7 +1,6 @@
 # Router Band Switcher
 
 [![CI](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/ci.yml/badge.svg)](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/ci.yml)
-[![Release](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/release.yml/badge.svg)](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/l4km47/huawei-router-band-switcher)](https://github.com/l4km47/huawei-router-band-switcher/releases)
 
 My Huawei router keeps hopping onto a congested band. The router can lock bands, but only
@@ -55,6 +54,24 @@ preset buttons.
 A home-screen widget (Glance) with the same presets. It refreshes every 3 seconds while the
 screen is on and falls back to 15 minutes once it goes off. The live mode uses a foreground
 service with a quiet notification, because Android will not keep a 3-second poll alive otherwise.
+
+## Supported devices
+
+The app works with a router that has all three of these:
+
+| Requirement | Why |
+|---|---|
+| ADB open on the LAN (usually port `5555`) | The app connects over ADB. It never uses the web login. |
+| The modem AT channel at `/dev/appvcom1` | All reads and band changes go through this device. |
+| A Huawei LTE modem | The AT commands (`AT^HCSQ?`, `AT^HFREQINFO?`, `AT^SYSCFGEX`, ...) are Huawei's own. |
+
+In practice that means Huawei 4G HiLink routers and CPEs whose firmware leaves ADB on. A
+router from another brand works only if it exposes ADB, has `/dev/appvcom1`, and its modem
+answers Huawei AT commands. ZTE, TP-Link, Teltonika and other modems use different commands
+and won't work.
+
+If you have run it on a model that works, open an issue with the model and firmware version so
+it can be listed here.
 
 ## What you need
 
