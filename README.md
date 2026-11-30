@@ -1,0 +1,241 @@
+# Router Band Switcher
+
+[![CI](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/ci.yml/badge.svg)](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/ci.yml)
+[![Release](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/release.yml/badge.svg)](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/l4km47/huawei-router-band-switcher)](https://github.com/l4km47/huawei-router-band-switcher/releases)
+
+My Huawei router keeps hopping onto a congested band. The web UI has no setting for that,
+so this app talks to the LTE modem directly and lets me pin it to the bands I want.
+The same panel runs on Windows and Android, and both have a small always-on widget.
+
+## What it does
+
+The router exposes an ADB shell on the LAN. The app connects to it, runs a short busybox
+script that speaks AT commands to the modem on `/dev/appvcom1`, and parses whatever comes
+back. Nothing is installed on the router, and the router login is never used.
+
+**Signal tab**
+
+- RSRP with a 24-segment meter and a quality scale (excellent ... poor), plus SINR, RSRQ and RSSI
+- 5-minute rolling charts for RSRP and SINR
+- MIMO rank, CQI, receive antenna count, RSRP/SINR per antenna
+- Serving cell: PCI, eNB and sector (decoded from the cell ID), EARFCN, frequencies, bandwidth, TAC, PLMN
+- Carrier aggregation entries, if the modem reports them
+
+**Bands tab**
+
+- The bands the firmware says it supports, read from `AT^SYSCFGEX=?`
+- A band picker with the serving band marked, and an Apply button that shows the exact AT command before it sends anything
+- Network mode: auto, 4G only, 3G only, 2G only
+- Presets (bands 1, 3, 5, 38 and 40 by default) that also appear on the widgets and in the Windows tray menu
+- Nearby cells: asks the modem for nearby LTE cells and lists band, EARFCN, PCI, RSRP, PLMN and TAC. A scan
+  can stall the data connection for up to ~90 seconds, so it asks first.
+
+**Aim tab**
+
+An antenna-aiming view. It refreshes about every 0.7 seconds while open and shows a large live RSRP with the
+distance from your best reading, SINR and RSRQ, a best-so-far marker on the scale, and a trend line. Turn the
+router a little at a time and stop where the marker and SINR peak.
+
+**Setup tab**
+
+Router IP, ADB port, refresh interval, light, dark or system appearance, and the model, firmware and LTE
+category reported by the modem.
+
+**Windows extras**
+
+The window closes to the tray. The tray icon is a live signal meter, the tooltip shows band,
+RSRP, SINR and RSRQ, and there is an optional 330x236 always-on-top floating panel with the
+preset buttons.
+
+**Android extras**
+
+A home-screen widget (Glance) with the same presets. It refreshes every 3 seconds while the
+screen is on and falls back to 15 minutes once it goes off. The live mode uses a foreground
+service with a quiet notification, because Android will not keep a 3-second poll alive otherwise.
+
+## What you need
+
+- A Huawei router whose firmware leaves ADB open on the LAN. The default here is `192.168.9.1:5555`; change it in Setup if yours differs (`192.168.8.1` is also common).
+- A shell on the router with `busybox-armv7l` in `PATH` and the modem AT channel at `/dev/appvcom1`. That is the usual HiLink layout. If those are missing, the app cannot reach the modem.
+- Android 8.0 or newer, or 64-bit Windows 10/11.
+- Phone or PC on the same network as the router. There is no remote access, no port forwarding and no cloud.
+
+I have tested this on one router. The AT dialect (`AT^HCSQ?`, `AT^HFREQINFO?`, `AT^SYSCFGEX`, ...)
+is Huawei-specific, so a ZTE or a Teltonika will not answer in the same way.
+
+## Install
+
+Grab the latest files from [Releases](https://github.com/l4km47/huawei-router-band-switcher/releases):
+
+| File | What it is |
+| --- | --- |
+| `RouterBandSwitcher-<version>.msi` | Windows installer, adds a Start menu shortcut and a tray app |
+| `RouterBandSwitcher-<version>.exe` | Same app as a plain jpackage installer, no MSI step |
+| `RouterBandSwitcher-<version>.apk` | Android APK, sideload it |
+| `SHA256SUMS.txt` | Hashes for the files above |
+
+Neither the EXE nor the MSI is code-signed, so Windows SmartScreen will complain the first time.
+On Android you have to allow installs from whatever app you downloaded with.
+
+If the APK name ends in `-unsigned.apk`, the release was built without the signing secrets
+(see [Signing](#signing)). Android will refuse to install it until it gets a signature.
+
+## First run
+
+1. Open the app. The status LED in the header goes from red to green when the ADB shell answers.
+2. Open Setup if the router is not on `192.168.9.1`. Save.
+3. Watch the Signal tab until values show up. If the modem is in service, RSRP and the serving band appear within a second or two.
+4. Go to Bands, pick what you want, press Apply, and read the confirmation. The connection drops for a few seconds while the modem re-registers.
+
+On Android, add the widget yourself: long-press the home screen, pick Widgets, find Band Switcher.
+
+Typical starting points for a congested area: lock to the band that gives you the best RSRP/SINR
+at that hour, or keep two presets and switch between them from the widget.
+
+## How the router side works
+
+There are a few moving parts worth knowing about if you want to modify it:
+
+- `AdbClient` speaks the ADB wire protocol over a TCP socket. No `adb` binary, no server, no USB.
+- `AtScript` builds a single `busybox sh -c` line. Each AT command is quoted, sent with CR, and read until the modem says `OK`, `ERROR`, `CME ERROR`, `CMS ERROR` or `COMMAND NOT SUPPORT`.
+- A `flock` around `/dev/appvcom1` plus per-command and total timeouts keeps two hung polls from stacking up. Printed markers separate the command from its reply, which is how `AtParser` maps answers back to the commands that produced them.
+- Reads happen on a timer. Writes (`AT^SYSCFGEX=...`) only happen after the confirmation dialog, so the app never changes bands just for looking.
+
+The polling set is small: `AT^HCSQ?` (signal), `AT^HFREQINFO?` (frequency and band),
+`AT^CECELLID?` (cell), `AT^SYSINFOEX` (service state), `AT^LCACELL?` (CA) and `AT^CERSSI?`
+(radio detail). Slow values like the operator and current config are fetched less often.
+
+## Build it yourself
+
+You need JDK 21. The Compose plugin uses `jpackage` from it for the Windows installers, while
+the Kotlin bytecode still targets JVM 17. You also need the Android SDK for the APK.
+
+```bash
+# Android debug build -> composeApp/build/outputs/apk/debug/
+./gradlew :composeApp:assembleDebug
+
+# Shared tests (JVM only, no router needed)
+./gradlew :composeApp:desktopTest
+
+# Windows installers -> composeApp/build/compose/binaries/main-release/
+./gradlew :composeApp:packageReleaseMsi :composeApp:packageReleaseExe
+```
+
+On Windows use `gradlew.bat`, or `./gradlew` from Git Bash/WSL. The first MSI build downloads
+WiX 3.11 into `build/wix311`; after that it is offline.
+
+The version comes from the `APP_VERSION` environment variable, then `-PappVersion` on the
+command line, then the `1.0.0` default. CI exports the release tag as `APP_VERSION`, so
+`APP_VERSION=1.2.3 ./gradlew :composeApp:packageReleaseMsi` reproduces a release locally.
+
+The Android SDK is found through `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or `sdk.dir` in `local.properties`
+(which is git-ignored). On Windows the project also sniffs for a JDK 21 in `Program Files` if
+`JAVA_HOME` points somewhere older.
+
+Source layout:
+
+```text
+composeApp/src/commonMain   UI, models, AT commands and parsing
+        androidMain         activity, Glance widget, foreground service, quick-switch activity
+        desktopMain         tray, floating widget, preferences, entry point
+        jvmShared           ADB client and transport (shared by Android and desktop)
+        commonTest          parser tests
+.github/workflows           ci.yml (PR checks) and release.yml (tag -> release)
+```
+
+## CI, versioning and releases
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request. It builds the
+debug APK on Ubuntu and, on Windows, runs the desktop tests and builds an unpacked app image.
+Both jobs cache Gradle between runs. Artifacts from a CI run are kept for 14 days.
+
+`.github/workflows/release.yml` turns a version into a GitHub Release with installers, an APK
+and checksums. There are two ways to start it:
+
+**Push a tag**
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+**Or run it by hand**
+
+Actions -> Release -> Run workflow. Leave the version field empty and pick `patch`, `minor` or
+`major`; the workflow reads the latest tag, bumps it, and tags the commit it just built. If you
+fill the version field, that exact version is used instead. A manual run tags the commit you ran
+it against, so run it from `main` if that is what you mean.
+
+One version drives everything:
+
+| Where | Example for `v1.2.3` |
+| --- | --- |
+| `versionName` | `1.2.3` |
+| Android `versionCode` | `1020300` (`major*1,000,000 + minor*10,000 + patch*100`) |
+| Windows `packageVersion` | `1.2.3` (installers only accept three numbers) |
+| GitHub release | `v1.2.3`, marked prerelease if the version has a suffix like `-rc.1` |
+
+Keep minor and patch below 100; the versionCode formula needs that gap to stay unique, and the
+build fails with a clear message if you cross it.
+
+Each release body gets the commit list since the previous tag, the file sizes, install notes and
+the SHA-256 hashes. To check a download:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
+
+Older releases are never overwritten by CI. Re-running the same tag rebuilds the artifacts and
+updates that release instead of creating a second one.
+
+## Signing
+
+Without signing secrets the release APK is still built, but named `...-unsigned.apk` and not
+installable. For releases that update cleanly over each other, create one keystore and keep it
+forever:
+
+```bash
+keytool -genkeypair -v -keystore release.jks -alias rbs \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then add four repository secrets (Settings -> Secrets and variables -> Actions):
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The whole `release.jks`, base64 encoded, one line |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | `rbs` in the example above |
+| `ANDROID_KEY_PASSWORD` | Key password (same as the keystore password unless you changed it) |
+
+Base64 on Windows:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.jks")) | Set-Clipboard
+```
+
+On Linux/macOS: `base64 -w0 release.jks`. Back the keystore up somewhere that is not the repo.
+Losing it means future updates cannot install over the ones people already have.
+
+Locally you can point the build at a keystore instead of using secrets: set
+`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`, then run `assembleRelease`.
+
+## Things that will bite you
+
+- **The app says Online but there is no internet.** That is usually correct: the modem is registered but the band is bad. Check RSRP/SINR, then try another band or preset.
+- **A band lock survives uninstalling the app.** The setting lives in the router, not on your phone. Reinstall, or set the modem back to auto from Setup/AT commands.
+- **Locking to a band with no coverage cuts the data connection.** The app still works over LAN, so you can change it back, but do not do this while you are relying on the router for a call.
+- **A scan drops the connection for up to ~90 seconds.** It re-registers afterwards by itself.
+- **The Android widget stops at night.** That is the 15-minute fallback after the screen turns off. The live mode needs battery optimization exceptions on aggressive ROMs.
+- **The Windows tray icon is missing.** Windows hides new tray icons by default; drag it out of the overflow menu.
+- **Connection refused or "Router refused shell".** Check the IP and port first, then that ADB is actually enabled. Some firmware hides the toggle in the web UI, and a factory reset can turn it back off.
+
+Note: this talks LTE and Huawei AT commands. There is no 5G NR band locking here, and no
+vendor other than Huawei is supported.
+
+## License
+
+There is no LICENSE file yet, which means all rights reserved. If you want to reuse a piece,
+open an issue and we will sort something out.

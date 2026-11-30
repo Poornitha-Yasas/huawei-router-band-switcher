@@ -1,0 +1,287 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version, e.g. 1.2.3. Leave empty to bump the latest tag.
+        required: false
+        type: string
+      bump:
+        description: Which number to bump when version is empty.
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      previous_tag: ${{ steps.version.outputs.previous_tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          latest=$(git tag -l "v[0-9]*" --sort=-v:refname | head -n 1 || true)
+          latest_version=${latest#v}
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version=${GITHUB_REF_NAME#v}
+          elif [ -n "${REQUESTED_VERSION}" ]; then
+            version=${REQUESTED_VERSION#v}
+          else
+            base=${latest_version:-0.0.0}
+            base=${base%%+*}
+            major=${base%%.*}
+            rest=${base#*.}
+            minor=${rest%%.*}
+            patch=${rest#*.}
+            patch=${patch%%-*}
+            case "${BUMP}" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+              *) echo "::error::Unknown bump input ${BUMP}"; exit 1 ;;
+            esac
+            version=${major}.${minor}.${patch}
+          fi
+
+          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version ${version} is not a version like 1.2.3 or 1.2.3-rc.1"
+            exit 1
+          fi
+
+          tag="v${version%%+*}"
+          previous=$(git describe --tags --abbrev=0 "HEAD^" 2>/dev/null || git tag -l "v[0-9]*" --sort=-v:refname | grep -vx "${tag}" | head -n 1 || true)
+          prerelease=false
+          case "${version}" in *-*) prerelease=true ;; esac
+
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "previous_tag=${previous}"
+            echo "prerelease=${prerelease}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Releasing ${tag}${previous:+ (since ${previous})}"
+
+  android:
+    name: Android APK
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Ensure Android platform 36 is installed
+        run: |
+          if command -v sdkmanager > /dev/null; then
+            yes | sdkmanager --licenses > /dev/null || true
+            sdkmanager --install "platforms;android-36" > /dev/null
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode the signing keystore
+        id: keystore
+        if: ${{ env.KEYSTORE_BASE64 != '' }}
+        run: |
+          set -euo pipefail
+          path="${RUNNER_TEMP}/release.jks"
+          printf "%s" "${KEYSTORE_BASE64}" | base64 --decode > "${path}"
+          echo "path=${path}" >> "${GITHUB_OUTPUT}"
+          echo "Keystore decoded, the APK will be signed."
+
+      - name: Assemble release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :composeApp:assembleRelease --stacktrace
+
+      - name: Collect the APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          shopt -s nullglob
+          for apk in composeApp/build/outputs/apk/release/*.apk; do
+            case "${apk}" in
+              *-unsigned.apk) name="RouterBandSwitcher-${APP_VERSION}-unsigned.apk" ;;
+              *) name="RouterBandSwitcher-${APP_VERSION}.apk" ;;
+            esac
+            cp "${apk}" "dist/${name}"
+          done
+          ls -l dist
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows installers
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests
+        run: .\gradlew.bat :composeApp:desktopTest --stacktrace
+
+      - name: Package MSI and EXE
+        run: .\gradlew.bat :composeApp:packageReleaseMsi :composeApp:packageReleaseExe --stacktrace
+
+      - name: Collect installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $msi = Get-ChildItem composeApp/build/compose/binaries/main-release/msi/*.msi | Select-Object -First 1
+          $exe = Get-ChildItem composeApp/build/compose/binaries/main-release/exe/*.exe | Select-Object -First 1
+          if (-not $msi -or -not $exe) { throw "Expected an .msi and an .exe in the compose binaries output" }
+          Copy-Item $msi.FullName "dist/RouterBandSwitcher-$env:APP_VERSION.msi"
+          Copy-Item $exe.FullName "dist/RouterBandSwitcher-$env:APP_VERSION.exe"
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [prepare, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum * | tee SHA256SUMS.txt
+
+      - name: Write release notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Android APK and Windows installers for **${TAG}**."
+            echo
+            echo "Built from commit ${GITHUB_SHA::7}."
+            echo
+            echo "### What changed"
+            echo
+            if [ -n "${PREVIOUS_TAG}" ]; then
+              changes=$(git log --no-merges --pretty="- %s (%h)" "${PREVIOUS_TAG}..HEAD")
+            else
+              changes=$(git log --no-merges --pretty="- %s (%h)" -n 30 HEAD)
+            fi
+            if [ -n "${changes}" ]; then
+              printf "%s\n" "${changes}"
+            else
+              echo "No commits between the two tags."
+            fi
+            echo
+            echo "### Files"
+            echo
+            for file in dist/*; do
+              name=$(basename "${file}")
+              if [ "${name}" = "SHA256SUMS.txt" ]; then
+                continue
+              fi
+              printf -- "- %s (%s)\n" "${name}" "$(du -h "${file}" | cut -f1)"
+            done
+            echo
+            echo "### Install"
+            echo
+            echo "- **Windows**: run the .msi, or the .exe if you would rather skip the installer. Neither is code-signed, so SmartScreen will warn you."
+            echo "- **Android**: sideload the APK. If the file name ends in -unsigned.apk, Android will refuse it until it is signed."
+            echo
+            echo "### Checksums"
+            echo
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Create the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.prepare.outputs.tag }}
+          body_path: release-notes.md
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.apk
+            dist/*.msi
+            dist/*.exe
+            dist/SHA256SUMS.txt
