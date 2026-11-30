@@ -2,8 +2,12 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v[0-9]*"
+    paths-ignore:
+      - "**.md"
   workflow_dispatch:
     inputs:
       version:
@@ -47,7 +51,7 @@ jobs:
         shell: bash
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
-          BUMP: ${{ inputs.bump }}
+          BUMP: ${{ inputs.bump || 'patch' }}
         run: |
           set -euo pipefail
           latest=$(git tag -l "v[0-9]*" --sort=-v:refname | head -n 1 || true)

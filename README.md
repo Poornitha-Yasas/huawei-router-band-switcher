@@ -4,8 +4,10 @@
 [![Release](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/release.yml/badge.svg)](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/l4km47/huawei-router-band-switcher)](https://github.com/l4km47/huawei-router-band-switcher/releases)
 
-My Huawei router keeps hopping onto a congested band. The web UI has no setting for that,
-so this app talks to the LTE modem directly and lets me pin it to the bands I want.
+My Huawei router keeps hopping onto a congested band. The router can lock bands, but only
+behind the web login, and every change means logging in and digging through menus. Tools
+like HuaCtrl Pro help, but they still aren't friendly for quick switching. So this app talks
+to the LTE modem directly and pins it to the bands I want in one tap.
 The same panel runs on Windows and Android, and both have a small always-on widget.
 
 ## What it does
@@ -151,7 +153,12 @@ debug APK on Ubuntu and, on Windows, runs the desktop tests and builds an unpack
 Both jobs cache Gradle between runs. Artifacts from a CI run are kept for 14 days.
 
 `.github/workflows/release.yml` turns a version into a GitHub Release with installers, an APK
-and checksums. There are two ways to start it:
+and checksums. There are three ways to start it:
+
+**Push to `main`**
+
+Every push to `main` that changes more than Markdown files bumps the patch number of the latest
+tag (starting from `v0.0.1`) and publishes that release.
 
 **Push a tag**
 
