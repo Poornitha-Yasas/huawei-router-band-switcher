@@ -271,6 +271,7 @@ private fun ButtonBase(
     bg: (Boolean) -> Color,
     edge: Color,
     fg: Color,
+    compact: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -278,10 +279,10 @@ private fun ButtonBase(
     Box(
         modifier.heightIn(min = 48.dp).clip(shape).background(bg(pressed)).border(1.dp, edge, shape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 4.dp else 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = fg, fontSize = 15.sp, fontFamily = LocalFonts.current.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = fg, fontSize = if (compact) 14.sp else 15.sp, fontFamily = LocalFonts.current.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -296,7 +297,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, selected: Boolean = false) {
+fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, selected: Boolean = false, compact: Boolean = false) {
     ButtonBase(
         text, onClick, modifier, enabled,
         bg = { p -> if (p) Palette.PaperPressed else Color.Transparent },
@@ -310,6 +311,7 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
             selected -> Palette.Accent
             else -> Palette.Ink
         },
+        compact = compact,
     )
 }
 

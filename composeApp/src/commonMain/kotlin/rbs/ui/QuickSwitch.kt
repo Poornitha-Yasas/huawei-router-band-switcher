@@ -26,17 +26,18 @@ private fun PresetButton(state: UiState, mask: ULong, onPick: (ULong) -> Unit, m
         modifier,
         enabled = active || quickEnabled(state),
         selected = active,
+        compact = true,
     )
 }
 
 @Composable
 fun RowScope.QuickSwitchBar(state: UiState, onPick: (ULong) -> Unit) {
     val presets = state.settings.presets
-    if (presets.size <= 4) {
+    if (presets.size <= 6) {
         presets.forEach { m -> PresetButton(state, m, onPick, Modifier.weight(1f)) }
     } else {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            presets.forEach { m -> PresetButton(state, m, onPick, Modifier.widthIn(min = 72.dp)) }
+            presets.forEach { m -> PresetButton(state, m, onPick, Modifier.widthIn(min = 56.dp)) }
         }
     }
 }

@@ -20,7 +20,7 @@ import kotlin.math.sqrt
 object WidgetRenderer {
     const val PAD = 12f
     const val HEADER = 30f
-    const val KEYS = 34f
+    const val KEYS = 28f
     const val GAP = 5f
     private const val MAX_PIXELS = 220_000f
 
@@ -143,7 +143,7 @@ object WidgetRenderer {
             val edge = if (active) c.Accent else if (enabled) c.Ink3.copy(alpha = 0.5f) else c.Hairline
             cv.drawRoundRect(RectF(l + 0.5f, keysTop + 0.5f, l + kw - 0.5f, keysTop + KEYS - 0.5f), 4f, 4f, stroke(edge))
             val label = RouterOps.presetLabel(m, d.supportedMask)
-            val kp = paint(f.body, 12f, if (active) c.Accent else if (enabled) c.Ink else c.Disabled)
+            val kp = paint(f.body, 11f, if (active) c.Accent else if (enabled) c.Ink else c.Disabled)
             val lw = kp.measureText(label)
             cv.drawText(label, l + (kw - lw) / 2, keysTop + KEYS / 2 + 4f, kp)
         }

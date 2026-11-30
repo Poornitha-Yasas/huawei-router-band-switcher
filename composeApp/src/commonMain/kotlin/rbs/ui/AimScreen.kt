@@ -1,6 +1,7 @@
 package rbs.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -57,10 +58,12 @@ fun AimScreen(state: UiState, repo: RouterRepository) {
         },
     ) {
         Eyebrow(band?.let { "Band $it  ·  refreshing about every 0.7 s" } ?: "Waiting for signal")
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-            Display(rsrp?.toString() ?: "--", 136.sp, color = if (rsrp == null) Palette.Ink3 else Palette.Ink)
+        BoxWithConstraints(Modifier.padding(top = 8.dp)) {
+        val hero = (maxWidth.value * 0.3f).coerceAtMost(136f).sp
+        Row(verticalAlignment = Alignment.Bottom) {
+            Display(rsrp?.toString() ?: "--", hero, color = if (rsrp == null) Palette.Ink3 else Palette.Ink)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f, fill = false).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Num("dBm RSRP", 13.sp, color = Palette.Ink3)
                 Display(
                     when {
@@ -73,6 +76,7 @@ fun AimScreen(state: UiState, repo: RouterRepository) {
                 )
             }
         }
+        }
         Meter(rsrp?.let(Quality::rsrpFraction) ?: 0f, height = 8.dp)
         Scale(
             rsrp?.toDouble(), -130.0, -60.0,
@@ -84,13 +88,13 @@ fun AimScreen(state: UiState, repo: RouterRepository) {
         Row(Modifier.fillMaxWidth().padding(top = 28.dp).height(IntrinsicSize.Min)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Eyebrow("SINR dB", color = Palette.Ink2)
-                Num(sinr?.f1() ?: "--", 44.sp, color = if (sinr == null) Palette.Ink3 else Palette.Ink)
+                Num(sinr?.f1() ?: "--", 36.sp, color = if (sinr == null) Palette.Ink3 else Palette.Ink)
                 Eyebrow(sinr?.let { Quality.sinr(it).label } ?: "--")
             }
             VHairline()
             Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Eyebrow("RSRQ dB", color = Palette.Ink2)
-                Num(sig?.rsrq?.f1() ?: "--", 44.sp, color = if (sig?.rsrq == null) Palette.Ink3 else Palette.Ink)
+                Num(sig?.rsrq?.f1() ?: "--", 36.sp, color = if (sig?.rsrq == null) Palette.Ink3 else Palette.Ink)
                 Eyebrow(sig?.rsrq?.let { Quality.rsrq(it).label } ?: "--")
             }
         }

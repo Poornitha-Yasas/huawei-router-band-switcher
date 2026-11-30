@@ -52,13 +52,16 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
             }
         }
 
-        Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
-            Display(sig?.rsrp?.toString() ?: "--", 104.sp, color = if (sig?.rsrp == null) Palette.Ink3 else Palette.Ink)
+        BoxWithConstraints(Modifier.padding(top = 20.dp)) {
+        val hero = (maxWidth.value * 0.27f).coerceAtMost(104f).sp
+        Row(verticalAlignment = Alignment.Bottom) {
+            Display(sig?.rsrp?.toString() ?: "--", hero, color = if (sig?.rsrp == null) Palette.Ink3 else Palette.Ink)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f, fill = false).padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Num("dBm RSRP", 13.sp, color = Palette.Ink3)
                 Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 20.sp)
             }
+        }
         }
         Meter(sig?.rsrp?.let(Quality::rsrpFraction) ?: 0f, Modifier.padding(top = 4.dp))
         Scale(
