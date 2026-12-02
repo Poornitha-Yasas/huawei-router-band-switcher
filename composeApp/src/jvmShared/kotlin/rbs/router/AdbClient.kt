@@ -7,9 +7,11 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
+import java.net.InetAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
 
 class AdbClient(
     private val host: String,
@@ -31,8 +33,10 @@ class AdbClient(
         close()
         val s = Socket()
         try {
+            if (port !in 1..65535) throw IOException("Invalid ADB port")
+            val address = resolvePrivateLanAddress()
             s.tcpNoDelay = true
-            s.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            s.connect(InetSocketAddress(address, port), connectTimeoutMs)
             s.soTimeout = readTimeoutMs
             socket = s
             input = DataInputStream(s.getInputStream().buffered())
@@ -61,13 +65,18 @@ class AdbClient(
         val local = nextId++
         write(OPEN, local, 0, payload)
         val out = ByteArrayOutputStream()
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(readTimeoutMs.toLong())
         var remote = 0
         while (true) {
+            if (System.nanoTime() >= deadline) throw IOException("Router shell response timed out")
             val m = read()
             if (m.arg1 != local) continue
             when (m.command) {
                 OKAY -> remote = m.arg0
                 WRTE -> {
+                    if (m.data.size > MAX_SHELL_OUTPUT_BYTES - out.size()) {
+                        throw IOException("Router shell response exceeded $MAX_SHELL_OUTPUT_BYTES bytes")
+                    }
                     out.write(m.data)
                     write(OKAY, local, m.arg0, ByteArray(0))
                 }
@@ -120,6 +129,17 @@ class AdbClient(
         return Message(command, arg0, arg1, data)
     }
 
+    /** The application intentionally supports only a router on the local private network. */
+    private fun resolvePrivateLanAddress(): InetAddress {
+        val address = InetAddress.getByName(host.trim())
+        val bytes = address.address
+        val isIpv6UniqueLocal = bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC
+        if (!address.isSiteLocalAddress && !address.isLinkLocalAddress && !isIpv6UniqueLocal) {
+            throw IOException("Router address must resolve to a private LAN address")
+        }
+        return address
+    }
+
     companion object {
         private const val CNXN = 0x4e584e43
         private const val AUTH = 0x48545541
@@ -129,6 +149,7 @@ class AdbClient(
         private const val WRTE = 0x45545257
         private const val VERSION = 0x01000000
         private const val MAX_PAYLOAD = 256 * 1024
+        private const val MAX_SHELL_OUTPUT_BYTES = 1 * 1024 * 1024
     }
 }
 

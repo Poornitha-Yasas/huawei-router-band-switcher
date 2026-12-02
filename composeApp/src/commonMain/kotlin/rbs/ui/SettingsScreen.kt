@@ -25,11 +25,8 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
     var host by remember(state.settings) { mutableStateOf(state.settings.host) }
     var port by remember(state.settings) { mutableStateOf(state.settings.port.toString()) }
     var poll by remember(state.settings) { mutableStateOf(state.settings.pollSec.toString()) }
-    val parsed = port.toIntOrNull()?.takeIf { it in 1..65535 }?.let { p ->
-        poll.toIntOrNull()?.takeIf { it in 1..60 }?.let { s ->
-            host.trim().takeIf { it.isNotEmpty() }?.let { state.settings.copy(host = it, port = p, pollSec = s) }
-        }
-    }
+    val input = validateSettingsInput(host, port, poll, state.settings)
+    val parsed = input.settings
 
     Screen(
         bottom = {
@@ -42,10 +39,10 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
         Num("ADB port ${state.settings.port} · refresh every ${state.settings.pollSec} s", 12.sp, Modifier.padding(top = 8.dp), color = Palette.Ink2)
 
         Section("Router connection") {
-            Field("Router IP", host, { host = it.trim() }, Modifier.fillMaxWidth(), KeyboardType.Uri)
+            Field("Router IP", host, { host = it }, Modifier.fillMaxWidth(), KeyboardType.Uri, error = input.hostError)
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Field("ADB port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number)
-                Field("Refresh", poll, { poll = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), KeyboardType.Number, note = "seconds")
+                Field("ADB port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number, error = input.portError)
+                Field("Refresh", poll, { poll = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), KeyboardType.Number, note = "seconds", error = input.pollError)
             }
         }
         Section("Router", trailing = state.status.model) {
@@ -65,11 +62,25 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
                 }
             }
         }
+        Section("Display") {
+            ListRow("Simple view", trailing = { Toggle(state.settings.simpleView, repo::setSimpleView) })
+            Body(
+                if (state.settings.simpleView) "Shows signal strength and connection quality in plain language. Turn this off to see every technical reading."
+                else "Shows every available technical reading. Turn on Simple view for a shorter, plain-language Signal screen.",
+                size = 13.sp,
+                color = Palette.Ink3,
+            )
+        }
         platformControls?.invoke()
         Section("How it works") {
             Body(
                 "The app opens an ADB connection to the router and sends AT commands to the modem on ${AtScript.PORT}. " +
                     "No router login, and nothing is installed on the router. Polling only reads values; band or mode changes happen only after you confirm.",
+            )
+            Body(
+                "Security: this requires an unauthenticated ADB service on your router. Keep the router on a trusted private network, never forward its ADB port to the internet, and disable ADB when you are not using this app.",
+                size = 13.sp,
+                color = Palette.Ink3,
             )
         }
     }
