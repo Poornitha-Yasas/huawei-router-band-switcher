@@ -40,7 +40,28 @@ object HuaweiHttpCodec {
     fun tag(xml: String, name: String): String? {
         val r = Regex("<$name>(.*?)</$name>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         val raw = r.find(xml)?.groupValues?.get(1)?.trim() ?: return null
-        return cdataRegex.find(raw)?.groupValues?.get(1)?.trim() ?: raw
+        val inner = cdataRegex.find(raw)?.groupValues?.get(1)?.trim() ?: raw
+        return decodeXmlEntities(inner)
+    }
+
+    private fun decodeXmlEntities(s: String): String {
+        if ('&' !in s) return s
+        return Regex("&#x([0-9a-fA-F]+);|&#(\\d+);|&(amp|lt|gt|quot|apos);").replace(s) { m ->
+            val hex = m.groupValues[1]
+            val dec = m.groupValues[2]
+            when {
+                hex.isNotEmpty() -> hex.toIntOrNull(16)?.toChar()?.toString() ?: m.value
+                dec.isNotEmpty() -> dec.toIntOrNull()?.toChar()?.toString() ?: m.value
+                else -> when (m.groupValues[3]) {
+                    "amp" -> "&"
+                    "lt" -> "<"
+                    "gt" -> ">"
+                    "quot" -> "\""
+                    "apos" -> "'"
+                    else -> m.value
+                }
+            }
+        }
     }
 
     fun tags(xml: String, name: String): List<String> {
@@ -168,6 +189,8 @@ object HuaweiHttpCodec {
         val ulEarfcn = parseTaggedInt(earfcnText, "UL") ?: 0
         val dlBw = parseFirstDouble(tag(xml, "dlbandwidth")) ?: 0.0
         val ulBw = parseFirstDouble(tag(xml, "ulbandwidth")) ?: 0.0
+        val dlMhz = parseFirstDouble(tag(xml, "ltedlfreq") ?: tag(xml, "dlfrequency")) ?: 0.0
+        val ulMhz = parseFirstDouble(tag(xml, "lteulfreq") ?: tag(xml, "ulfrequency")) ?: 0.0
         val pci = parseFirstInt(tag(xml, "pci")) ?: -1
         val tac = parseFirstInt(tag(xml, "tac")) ?: -1
         val cellId = parseCellId(tag(xml, "cell_id"))
@@ -208,10 +231,10 @@ object HuaweiHttpCodec {
                 sysMode = 6,
                 band = band,
                 dlEarfcn = dlEarfcn,
-                dlMhz = 0.0,
+                dlMhz = dlMhz,
                 dlBwMhz = dlBw,
                 ulEarfcn = ulEarfcn,
-                ulMhz = 0.0,
+                ulMhz = ulMhz,
                 ulBwMhz = ulBw,
             )
         } else {

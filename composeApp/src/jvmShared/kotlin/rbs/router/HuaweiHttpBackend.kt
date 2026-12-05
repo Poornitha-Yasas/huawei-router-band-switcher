@@ -39,11 +39,26 @@ class HuaweiHttpBackend(
             detail = "http://$host:$port",
         )
 
+    private fun applySesTok(parsed: HuaweiSesTok) {
+        parsed.sessionCookie?.let { raw ->
+            val clean = raw.removePrefix("SessionID=").trim()
+            if (clean.isNotEmpty()) http.setCookie("SessionID", clean)
+        }
+        token = parsed.token
+    }
+
+    private fun captureToken(resp: HttpResponse) {
+        val next = resp.header("__RequestVerificationTokenone")
+            ?: resp.header("__RequestVerificationToken")
+            ?: resp.header("__RequestVerificationTokentwo")
+        if (!next.isNullOrBlank()) token = next.trim()
+    }
+
     private suspend fun refreshToken(): String {
         val resp = http.get("/api/webserver/SesTokInfo")
         val parsed = if (resp.code == 200) HuaweiHttpCodec.parseSesTok(resp.body) else null
         if (parsed != null) {
-            token = parsed.token
+            applySesTok(parsed)
             return parsed.token
         }
         // Newer 5G HiLink firmware (e.g. E6888/H112/H122) sets SessionID on "/" and serves /api/webserver/token.
@@ -51,7 +66,7 @@ class HuaweiHttpBackend(
         val tokResp = http.get("/api/webserver/token")
         val tokParsed = HuaweiHttpCodec.parseSesTok(tokResp.body)
             ?: throw IllegalStateException("Not a Huawei HiLink web endpoint")
-        token = tokParsed.token
+        applySesTok(tokParsed)
         return tokParsed.token
     }
 
@@ -97,7 +112,7 @@ class HuaweiHttpBackend(
             contentType = "application/x-www-form-urlencoded; charset=UTF-8",
             headers = mapOf("__RequestVerificationToken" to tok, "X-Requested-With" to "XMLHttpRequest"),
         )
-        resp.header("__RequestVerificationToken")?.let { token = it }
+        captureToken(resp)
         return HuaweiHttpCodec.parseError(resp.body)
     }
 
@@ -111,7 +126,7 @@ class HuaweiHttpBackend(
             contentType = "application/x-www-form-urlencoded; charset=UTF-8",
             headers = mapOf("__RequestVerificationToken" to initialToken, "X-Requested-With" to "XMLHttpRequest"),
         )
-        challengeResp.header("__RequestVerificationToken")?.let { token = it }
+        captureToken(challengeResp)
         HuaweiHttpCodec.parseError(challengeResp.body)?.let { throw IllegalStateException(formatError(it)) }
         val challenge = HuaweiHttpCodec.parseChallengeResponse(challengeResp.body)
             ?: throw IllegalStateException("Router did not return SCRAM challenge parameters")
@@ -131,7 +146,7 @@ class HuaweiHttpBackend(
             contentType = "application/x-www-form-urlencoded; charset=UTF-8",
             headers = mapOf("__RequestVerificationToken" to authTok, "X-Requested-With" to "XMLHttpRequest"),
         )
-        authResp.header("__RequestVerificationToken")?.let { token = it }
+        captureToken(authResp)
         HuaweiHttpCodec.parseError(authResp.body)?.let { throw IllegalStateException(formatError(it)) }
         usedScram = true
         loggedIn = true
@@ -165,7 +180,7 @@ class HuaweiHttpBackend(
                 "X-Requested-With" to "XMLHttpRequest",
             ),
         )
-        resp.header("__RequestVerificationToken")?.let { token = it }
+        captureToken(resp)
         var err = HuaweiHttpCodec.parseError(resp.body)
         if (err != null && err.code in AUTH_OR_TOKEN_ERRORS) {
             ensureLogin(force = true)
@@ -179,7 +194,7 @@ class HuaweiHttpBackend(
                     "X-Requested-With" to "XMLHttpRequest",
                 ),
             )
-            resp.header("__RequestVerificationToken")?.let { token = it }
+            captureToken(resp)
             err = HuaweiHttpCodec.parseError(resp.body)
         }
         if (err != null) throw IllegalStateException(formatError(err))

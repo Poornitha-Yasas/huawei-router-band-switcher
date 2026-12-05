@@ -68,21 +68,23 @@ The app works with a router that has all three of these:
 
 In practice this covers:
 
-- **Huawei LTE CPEs with ADB** (`B310`, `B311`, `B315`, `B525` including `B525s-65a`/`p722`, `B535`, `B612`): probes `busybox-armv7l`, `busyboxx` (`timeout -t`), `busybox`, `toybox`, and AT nodes (`/dev/appvcom1`, `/dev/appvcom`, `/dev/ttyUSB*`, `/dev/smd7`).
-- **Huawei 4G/5G CPEs without ADB (Beta)** (stock `B310s-927`, `B311`, `B312`, `B315`, `B525`, `B535`, `B612`, `B618`, `B818`, `E6888` 5G): uses the Huawei HiLink XML Web API with both `password_type=4` and SCRAM-SHA-256 (`/api/user/challenge_login`) authentication, plus 5G NR signal metrics (`nrrsrp`, `nrsinr`, `nrrsrq`) and experimental 5G NR band locking (`/api/net/nr-band` / `<NRBand>`).
-- **Tozed / ZLT LTE CPEs without ADB (Beta)** (`ZLT S10`, `S10G`, `S12`, `S12 Pro`, `S50`): uses `/goform/` and `/reqproc/` HTTP endpoints. Note that some ISP-locked builds restrict band locking unless logged in with a `tech`/`superadmin` account.
+| Model / Series | Backend | Notes |
+|---|---|---|
+| **Huawei `B525s-65a`** (`p722`) | Huawei ADB | Probes `busybox-armv7l`, `busyboxx` (`timeout -t`), `busybox`, `toybox`, and `/dev/appvcom*` / `/dev/ttyUSB*` / `/dev/smd7`. |
+| **Huawei `B535-836`** | Huawei Web (Beta) | No ADB; uses SCRAM-SHA-256 (`/api/user/challenge_login`) + XML Web API. |
+| **Huawei `E6888` 5G** (`H112`, `H122`, `B818`) | Huawei 5G Web (Beta) | No ADB; SCRAM-SHA-256 auth, 5G NR signal metrics (`nrrsrp`/`nrsinr`/`nrrsrq`), and experimental NR/LTE band locking. |
+| **Huawei `B310` / `B311` / `B312` / `B315` / `B525` / `B535` / `B612` / `B618`** | Huawei ADB or Web (Beta) | Supports both ADB-enabled modded firmware and stock HiLink Web HTTP (`password_type=4` & SCRAM). |
+| **Tozed / ZLT `S10`** (Dialog `p21k`), **`S10G`**, **`S12`**, **`S12 Pro`**, **`S50`** | ZLT Web (Beta) | No ADB; uses `POST /goform/goform_get_cmd_process` / `/reqproc/`, `CSRFToken` + MD5/Base64 login, and `TZ_GET_LOCK_BAND` / `TZ_SET_LOCK_BAND`. Some ISP builds require `tech`/`superadmin` login. |
 
-If you have run it on a model that works, open an issue with the model and firmware version so
-it can be listed here.
+If you have run it on a model that works (or want to report a firmware variant), open an issue with the model, firmware version, and Setup **Copy diagnostics** output so it can be listed or added here.
 
 ## What you need
 
 - A Huawei HiLink router (with ADB or via its local Web HTTP API) or a ZLT/Tozed (`S10`, `S12`, `S50`) router on your LAN. In **Auto** mode the app checks ADB first and falls back to Huawei Web HTTP and ZLT Web HTTP automatically, or you can pick **Detect router** in Setup.
 - Android 8.0 or newer, or 64-bit Windows 10/11.
-- Phone or PC on the same trusted private network as the router. The app rejects public and loopback ADB addresses. There is no remote access, no port forwarding and no cloud. Because the router ADB service is unauthenticated, keep it disabled when not needed and never expose port 5555 beyond your private LAN.
+- Phone or PC on the same trusted private network as the router. The app rejects public and loopback addresses. There is no remote access, no port forwarding and no cloud. Because router ADB is unauthenticated, keep it disabled when not needed and never expose management ports beyond your private LAN.
 
-I have tested this on one router. The AT dialect (`AT^HCSQ?`, `AT^HFREQINFO?`, `AT^SYSCFGEX`, ...)
-is Huawei-specific, so a ZTE or a Teltonika will not answer in the same way.
+Note: non-ADB web backends (**Huawei Web**, **E6888 5G**, **ZLT Web**) and non-`busybox-armv7l` ADB fallbacks are marked **Beta**. ZTE-branded web APIs or Teltonika/TP-Link routers without Huawei/Tozed protocols are not supported yet.
 
 ## Install
 
@@ -103,8 +105,8 @@ If the APK name ends in `-unsigned.apk`, the release was built without the signi
 
 ## First run
 
-1. Open the app. The status LED in the header goes from red to green when the ADB shell answers.
-2. Open Setup if the router is not on `192.168.9.1`. Save.
+1. Open the app. The status LED in the header goes from red to green when the router answers.
+2. Open Setup if your router is not on `192.168.9.1` (for example `192.168.8.1` or `192.168.1.1`), or tap **Detect router**. For non-ADB Huawei (`B535-836`, `E6888`, etc.) or `ZLT S10`/`S12`/`S50` routers, enter your router web username and password and tap **Save**.
 3. Watch the Signal tab until values show up. If the modem is in service, RSRP and the serving band appear within a second or two.
 4. Go to Bands, pick what you want, press Apply, and read the confirmation. The connection drops for a few seconds while the modem re-registers.
 

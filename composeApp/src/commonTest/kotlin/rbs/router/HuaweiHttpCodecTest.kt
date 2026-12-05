@@ -153,5 +153,12 @@ class HuaweiHttpCodecTest {
         )
         assertTrue("08" in listStatus.supported!!.modes)
         assertTrue(78 in listStatus.supported!!.nrBands)
+
+        val b535Info = HuaweiHttpCodec.mergeInfo(
+            RouterStatus(),
+            "<response><DeviceName>B535-836</DeviceName><SoftwareVersion>2.1.0.3&#40;H326SP4C233&#41;</SoftwareVersion></response>",
+        )
+        assertEquals("B535-836", b535Info.model)
+        assertEquals("2.1.0.3(H326SP4C233)", b535Info.firmware)
     }
 }

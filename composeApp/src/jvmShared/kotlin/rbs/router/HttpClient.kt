@@ -29,6 +29,11 @@ class LanHttpClient(
         synchronized(cookies) { cookies.clear() }
     }
 
+    fun setCookie(name: String, value: String) {
+        if (name.isBlank() || value.isBlank()) return
+        synchronized(cookies) { cookies[name.trim()] = value.trim() }
+    }
+
     suspend fun get(path: String, headers: Map<String, String> = emptyMap()): HttpResponse =
         request("GET", path, null, null, headers)
 
