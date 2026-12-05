@@ -54,6 +54,58 @@ class ZltHttpCodecTest {
 
         assertTrue(ZltHttpCodec.isSuccessResult("""{"result":"success"}"""))
         assertTrue(ZltHttpCodec.isSuccessResult("""{"result":"0"}"""))
+        assertTrue(ZltHttpCodec.isSuccessResult("""{"result":"4"}"""))
         assertFalse(ZltHttpCodec.isSuccessResult("""{"result":"failure"}"""))
+    }
+
+    @Test
+    fun parsesTozedS10SignalAndTzLockBandRoundTrip() {
+        val statusMap = ZltHttpCodec.parseJsonMap(
+            """
+            {
+              "rsrp": "-97",
+              "rsrq": "-9",
+              "sinr": "11",
+              "rssi": "-68",
+              "lte_band": "3",
+              "phy_cell_id": "222",
+              "cell_id": "552981",
+              "nv_arfcn": "1300",
+              "network_type": "LTE",
+              "plmn": "41302",
+              "net_select": "Only_LTE",
+              "tz_real_version": "S10_p21k_V1.0",
+              "hardware_version": "ZLT S10"
+            }
+            """.trimIndent(),
+        )
+        val tzLockMap = ZltHttpCodec.parseJsonMap(
+            """
+            {
+              "band_state": "yes",
+              "band1": "0",
+              "band3": "1",
+              "band5": "0",
+              "band8": "2",
+              "band40": "1",
+              "band41": "3"
+            }
+            """.trimIndent(),
+        )
+        val st = ZltHttpCodec.mergeStatus(RouterStatus(), statusMap, tzLockMap)
+        assertEquals("ZLT S10", st.model)
+        assertEquals("S10_p21k_V1.0", st.firmware)
+        assertEquals(-97, st.snapshot?.signal?.rsrp)
+        assertEquals(3, st.snapshot?.freq?.band)
+        assertEquals(222, st.snapshot?.cell?.pci)
+        assertEquals(BandMask.mask(listOf(1, 3, 5, 40)), st.supported?.lteMask)
+        assertEquals(BandMask.mask(listOf(3, 40)), st.cfg?.lteMask)
+
+        val (csv, zeact) = ZltHttpCodec.formatTzBandList(
+            BandMask.mask(listOf(3, 40)),
+            BandMask.mask(listOf(1, 3, 5, 40)),
+        )
+        assertEquals("4,0,0,0,128,0,0,0", csv)
+        assertEquals(2, zeact)
     }
 }

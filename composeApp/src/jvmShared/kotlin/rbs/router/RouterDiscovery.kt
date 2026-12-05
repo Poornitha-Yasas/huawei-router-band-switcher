@@ -120,10 +120,21 @@ object RouterDiscovery {
 
     suspend fun probeZltHttp(host: String, port: Int, timeoutMs: Int = 1_200): Boolean = runCatching {
         val http = LanHttpClient(host, port, connectTimeoutMs = timeoutMs, readTimeoutMs = timeoutMs)
-        val query = "isTest=false&cmd=hardware_version,wa_inner_version,model_name,lte_rsrp,loginfo"
+        val query = "isTest=false&multi_data=1&cmd=${ZltHttpCodec.PROBE_KEYS.joinToString(",")}"
+        val hdrs = mapOf(
+            "Referer" to "http://$host/index.html",
+            "Origin" to "http://$host",
+            "X-Requested-With" to "XMLHttpRequest",
+        )
         for (family in ZltEndpointFamily.entries) {
-            val r = http.get("${family.getPath}?$query", headers = mapOf("Referer" to "http://$host/"))
-            if (r.code == 200 && ZltHttpCodec.parseJsonMap(r.body).isNotEmpty()) return@runCatching true
+            val postResp = runCatching { http.post(family.getPath, query, headers = hdrs) }.getOrNull()
+            if (postResp != null && postResp.code == 200 && ZltHttpCodec.parseJsonMap(postResp.body).isNotEmpty()) {
+                return@runCatching true
+            }
+            val getResp = runCatching { http.get("${family.getPath}?$query", headers = hdrs) }.getOrNull()
+            if (getResp != null && getResp.code == 200 && ZltHttpCodec.parseJsonMap(getResp.body).isNotEmpty()) {
+                return@runCatching true
+            }
         }
         false
     }.getOrDefault(false)
