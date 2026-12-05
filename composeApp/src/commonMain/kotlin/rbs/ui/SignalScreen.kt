@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import rbs.model.LteBands
+import rbs.model.NrBands
 import rbs.router.RouterOps
 import rbs.router.UiState
 
@@ -43,10 +44,21 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
                     ).joinToString(" · ").ifEmpty { "Reading the modem" },
                 )
                 Display(
-                    freq?.let { f ->
-                        val b = LteBands.of(f.band)
-                        "Band ${f.band}" + if (b.label.isNotEmpty()) "  ${b.label}" else ""
-                    } ?: "No band yet",
+                    when {
+                        freq != null && snap.nr?.band != null -> {
+                            val b = LteBands.of(freq.band)
+                            "B${freq.band} + n${snap.nr.band}" + if (b.label.isNotEmpty()) "  ${b.label}" else ""
+                        }
+                        freq != null -> {
+                            val b = LteBands.of(freq.band)
+                            "Band ${freq.band}" + if (b.label.isNotEmpty()) "  ${b.label}" else ""
+                        }
+                        snap?.nr?.band != null -> {
+                            val n = NrBands.of(snap.nr.band)
+                            "5G n${snap.nr.band}" + if (n.label.isNotEmpty()) "  ${n.label}" else ""
+                        }
+                        else -> "No band yet"
+                    },
                     22.sp,
                 )
             }
@@ -125,6 +137,21 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
                     "LTE category" to (state.lteCat?.let { "Cat $it" } ?: "--"),
                 ),
             )
+        }
+
+        snap?.nr?.let { nr ->
+            Section("5G NR · Beta", trailing = nr.band?.let { "n$it" }) {
+                Rows(
+                    listOf(
+                        "NR RSRP" to (nr.rsrp?.let { "$it dBm" } ?: "--"),
+                        "NR SINR" to (nr.sinr?.let { "${it.f1()} dB" } ?: "--"),
+                        "NR RSRQ" to (nr.rsrq?.let { "${it.f1()} dB" } ?: "--"),
+                        "NR ARFCN" to (nr.arfcn?.toString() ?: "--"),
+                        "NR bandwidth" to (nr.dlBwMhz?.let { "${it.compact()} MHz" } ?: "--"),
+                        "NR PCI" to (nr.pci?.toString() ?: "--"),
+                    ),
+                )
+            }
         }
 
         Section("Cell", trailing = cell?.pci?.let { "PCI $it" }) {

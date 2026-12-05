@@ -22,7 +22,8 @@ class RouterRepositoryTest {
         val store = MemorySettingsStore()
         val transportsCreated = AtomicInteger()
         val repository = RouterRepository(store) {
-            if (transportsCreated.incrementAndGet() == 1) FailingTransport() else SuccessfulTransport()
+            val transport = if (transportsCreated.incrementAndGet() == 1) FailingTransport() else SuccessfulTransport()
+            HuaweiAdbBackend(AtClient(transport))
         }
 
         repository.start("test")
@@ -44,7 +45,7 @@ class RouterRepositoryTest {
     @Test
     fun savesAndPublishesNonConnectionSettingsImmediately() {
         val store = MemorySettingsStore()
-        val repository = RouterRepository(store) { SuccessfulTransport() }
+        val repository = RouterRepository(store) { HuaweiAdbBackend(AtClient(SuccessfulTransport())) }
         val updated = store.load().copy(pollSec = 5)
 
         repository.updateSettings(updated)
@@ -107,6 +108,44 @@ class RouterRepositoryTest {
         assertTrue(replies["AT^HCSQ?"]!!.ok)
         assertEquals(3, commands.size)
         assertEquals(ShellProfile("busyboxx", TimeoutStyle.FLAG_T, "0.2"), RouterProfileCache.get("192.168.8.1:5555"))
+    }
+
+    @Test
+    fun surfacesCapabilitiesAndRedactsPasswordInDiagnostics() = runBlocking {
+        val store = MemorySettingsStore(Settings(host = "192.168.8.1", mode = ConnectionMode.ZLT_HTTP, password = "super-secret-password"))
+        val fakeBackend = object : RouterBackend {
+            override val capabilities = RouterCapabilities(
+                canLockBands = true,
+                canSetMode = true,
+                canScanCells = false,
+                backendLabel = "ZLT Web",
+                detail = "goform http://192.168.8.1:80",
+            )
+
+            override suspend fun readOnce(prev: RouterStatus) = prev.copy(model = "ZLT S50", firmware = "1.0")
+            override suspend fun poll(prev: RouterStatus, includeSlow: Boolean) = prev
+            override suspend fun setLteBands(mask: ULong, prev: RouterStatus) = ActionResult(true, "ok") to prev
+            override suspend fun setMode(mode: rbs.model.NetMode, prev: RouterStatus) = ActionResult(true, "ok") to prev
+            override suspend fun scanCells() = emptyList<rbs.model.ScanCell>() to "unsupported"
+            override fun previewBandSwitch(mask: ULong) = "POST /goform"
+            override fun previewModeSwitch(mode: rbs.model.NetMode) = "POST /goform"
+            override fun previewScan() = "unsupported"
+            override fun diagnostics() = "Backend: ZLT Web"
+            override fun close() = Unit
+        }
+        val repository = RouterRepository(store) { fakeBackend }
+        repository.start("test")
+        try {
+            val online = withTimeout(5_000) { repository.state.first { it.conn == Conn.Online } }
+            assertEquals("ZLT Web", online.capabilities.backendLabel)
+            assertEquals(false, online.capabilities.canScanCells)
+            assertEquals("POST /goform", repository.previewBandSwitch(1uL))
+            val diag = repository.diagnostics()
+            assertTrue(diag.contains("ZLT Web"))
+            assertTrue(!diag.contains("super-secret-password"))
+        } finally {
+            repository.stop("test")
+        }
     }
 
     @Test

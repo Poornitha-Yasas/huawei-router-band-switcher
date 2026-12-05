@@ -4,6 +4,7 @@ import rbs.at.AtCommands
 import rbs.at.AtParser
 import rbs.at.AtReply
 import rbs.at.BandMask
+import rbs.model.NetMode
 import rbs.model.Operator
 import rbs.model.Snapshot
 import rbs.model.SupportedCfg
@@ -72,4 +73,23 @@ object RouterOps {
 
     fun presetLabel(mask: ULong, supported: ULong): String =
         if (BandMask.isAll(mask, supported)) "All" else BandMask.effective(mask, if (supported == 0uL) BandMask.ALL else supported).joinToString("+") { "B$it" }
+
+    fun previewBandSwitch(mode: ConnectionMode, mask: ULong): String = when (mode) {
+        ConnectionMode.HUAWEI_ADB -> AtCommands.setLteBands(mask)
+        ConnectionMode.HUAWEI_HTTP -> "POST /api/net/net-mode (NetworkMode=03, LTEBand=${BandMask.hex(mask)})"
+        ConnectionMode.ZLT_HTTP -> "POST /goform/goform_set_cmd_process (LTE bands ${ZltHttpCodec.formatBandList(mask, ZltHttpCodec.DEFAULT_BANDS)})"
+        ConnectionMode.AUTO -> "Apply LTE band lock 0x${BandMask.hex(mask)}"
+    }
+
+    fun previewModeSwitch(mode: ConnectionMode, netMode: NetMode): String = when (mode) {
+        ConnectionMode.HUAWEI_ADB -> AtCommands.setMode(netMode)
+        ConnectionMode.HUAWEI_HTTP -> "POST /api/net/net-mode (NetworkMode=${netMode.code})"
+        ConnectionMode.ZLT_HTTP -> "POST /goform/goform_set_cmd_process (BearerPreference=${ZltHttpCodec.toBearerPreference(netMode)})"
+        ConnectionMode.AUTO -> "Set network mode: ${netMode.label}"
+    }
+
+    fun previewScan(mode: ConnectionMode): String = when (mode) {
+        ConnectionMode.HUAWEI_ADB, ConnectionMode.AUTO -> AtCommands.SCAN
+        ConnectionMode.HUAWEI_HTTP, ConnectionMode.ZLT_HTTP -> "Not supported over Web HTTP"
+    }
 }

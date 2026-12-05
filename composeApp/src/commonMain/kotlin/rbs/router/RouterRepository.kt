@@ -14,8 +14,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import rbs.at.AtCommands
-import rbs.at.AtParser
 import rbs.at.BandMask
 import rbs.model.HistoryPoint
 import rbs.model.NetMode
@@ -30,6 +28,10 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK
 data class Settings(
     val host: String = "192.168.9.1",
     val port: Int = 5555,
+    val httpPort: Int = 80,
+    val mode: ConnectionMode = ConnectionMode.AUTO,
+    val username: String = "admin",
+    val password: String = "",
     val pollSec: Int = 2,
     val presets: List<ULong> = DEFAULT_PRESETS,
     val confirmQuick: Boolean = true,
@@ -64,6 +66,7 @@ data class UiState(
     val settings: Settings,
     val conn: Conn = Conn.Connecting,
     val status: RouterStatus = RouterStatus(),
+    val capabilities: RouterCapabilities = RouterCapabilities(),
     val history: List<HistoryPoint> = emptyList(),
     val busy: Busy? = null,
     val lastAction: ActionResult? = null,
@@ -80,17 +83,18 @@ data class UiState(
 
 class RouterRepository(
     private val store: SettingsStore,
-    private val transportFactory: (Settings) -> RouterTransport,
+    private val routerDetector: (suspend (Int, Int) -> Pair<String, ConnectionMode>?)? = null,
+    private val backendFactory: (Settings) -> RouterBackend,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _state = MutableStateFlow(UiState(store.load()))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val gate = Mutex()
-    private var client: AtClient? = null
-    private var pollJob: Job? = null
+    private var backend: RouterBackend? = null
     private var onceDone = false
     private var lastSlow: TimeMark? = null
+    private var pollJob: Job? = null
 
     private val owners = mutableSetOf<String>()
 
@@ -129,15 +133,21 @@ class RouterRepository(
     fun updateSettings(settings: Settings) {
         val old = _state.value.settings
         store.save(settings)
-        if (old.host == settings.host && old.port == settings.port) {
+        val sameConnection = old.host == settings.host &&
+            old.port == settings.port &&
+            old.httpPort == settings.httpPort &&
+            old.mode == settings.mode &&
+            old.username == settings.username &&
+            old.password == settings.password
+        if (sameConnection) {
             _state.update { it.copy(settings = settings) }
             return
         }
         halt()
         scope.launch {
             gate.withLock {
-                client?.close()
-                client = null
+                backend?.close()
+                backend = null
                 RouterProfileCache.invalidate("${old.host.trim()}:${old.port}")
                 RouterProfileCache.invalidate("${settings.host.trim()}:${settings.port}")
                 onceDone = false
@@ -161,9 +171,42 @@ class RouterRepository(
         onceDone = false
     }
 
-    fun applyBands(mask: ULong) = act(AtCommands.setLteBands(mask))
+    val canDetectRouter: Boolean get() = routerDetector != null
 
-    fun applyMode(mode: NetMode) = act(AtCommands.setMode(mode))
+    suspend fun detectRouter(): Pair<String, ConnectionMode>? {
+        val s = _state.value.settings
+        return routerDetector?.invoke(s.port, s.httpPort)
+    }
+
+    fun applyBands(mask: ULong) = act { b -> b.setLteBands(mask, _state.value.status) }
+
+    fun applyNrBands(bands: Set<Int>) = act { b -> b.setNrBands(bands, _state.value.status) }
+
+    fun applyMode(mode: NetMode) = act { b -> b.setMode(mode, _state.value.status) }
+
+    fun previewBandSwitch(mask: ULong): String =
+        backend?.previewBandSwitch(mask) ?: RouterOps.previewBandSwitch(_state.value.settings.mode, mask)
+
+    fun previewNrBandSwitch(bands: Set<Int>): String =
+        backend?.previewNrBandSwitch(bands) ?: "Set 5G NR bands (${bands.sorted().joinToString("+") { "n$it" }})"
+
+    fun previewModeSwitch(mode: NetMode): String =
+        backend?.previewModeSwitch(mode) ?: RouterOps.previewModeSwitch(_state.value.settings.mode, mode)
+
+    fun previewScan(): String =
+        backend?.previewScan() ?: RouterOps.previewScan(_state.value.settings.mode)
+
+    fun diagnostics(): String {
+        val s = _state.value
+        val st = s.status
+        return buildString {
+            appendLine("Host: ${s.settings.host} (mode=${s.settings.mode.name}, adbPort=${s.settings.port}, httpPort=${s.settings.httpPort})")
+            appendLine("Connection: ${s.conn}")
+            appendLine("Capabilities: ${s.capabilities}")
+            appendLine("Model: ${st.model ?: "--"} | Firmware: ${st.firmware ?: "--"} | Cat: ${st.lteCat ?: "--"}")
+            append(backend?.diagnostics() ?: "Backend: not connected")
+        }
+    }
 
     fun dismissAction() = _state.update { it.copy(lastAction = null) }
 
@@ -172,15 +215,7 @@ class RouterRepository(
         _state.update { it.copy(busy = Busy.SCANNING, scan = null, scanStatus = "Scanning…") }
         scope.launch {
             val (cells, status) = try {
-                val r = withClient { it.query(listOf(AtCommands.SCAN), perCommandSec = 90, totalSec = 100) }
-                val reply = r[AtCommands.SCAN]
-                val list = reply?.lines.orEmpty().map { AtParser.netscan(it) }
-                list to when {
-                    reply == null -> "No reply"
-                    reply.ok -> "${list.size} cell(s) found"
-                    reply.status == null -> "Timed out"
-                    else -> "Router replied ${reply.status}"
-                }
+                withBackend { it.scanCells() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -190,12 +225,12 @@ class RouterRepository(
         }
     }
 
-    private fun act(command: String) {
+    private fun act(op: suspend (RouterBackend) -> Pair<ActionResult, RouterStatus>) {
         if (_state.value.busy != null) return
         _state.update { it.copy(busy = Busy.APPLYING, lastAction = null) }
         scope.launch {
             val result = try {
-                val (res, status) = withClient { RouterOps.write(it, command, _state.value.status) }
+                val (res, status) = withBackend { op(it) }
                 _state.update { it.copy(status = status) }
                 res
             } catch (e: CancellationException) {
@@ -207,15 +242,15 @@ class RouterRepository(
         }
     }
 
-    private suspend fun <T> withClient(block: suspend (AtClient) -> T): T = gate.withLock {
-        val c = client ?: AtClient(transportFactory(_state.value.settings)).also { client = it }
+    private suspend fun <T> withBackend(block: suspend (RouterBackend) -> T): T = gate.withLock {
+        val b = backend ?: backendFactory(_state.value.settings).also { backend = it }
         try {
-            block(c)
+            block(b)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            c.close()
-            client = null
+            b.close()
+            backend = null
             throw e
         }
     }
@@ -237,20 +272,22 @@ class RouterRepository(
 
     private suspend fun pollOnce() {
         val slowDue = lastSlow?.let { it.elapsedNow() > 30.seconds } ?: true
-        val commands = buildList {
-            if (!onceDone) addAll(AtCommands.ONCE)
-            addAll(AtCommands.POLL)
-            if (slowDue) addAll(AtCommands.SLOW)
+        val (status, caps) = withBackend { b ->
+            var st = _state.value.status
+            if (!onceDone) {
+                st = b.readOnce(st)
+                if (st.supported != null || st.model != null) onceDone = true
+            }
+            st = b.poll(st, includeSlow = slowDue)
+            if (slowDue && st.cfg != null) lastSlow = TimeSource.Monotonic.markNow()
+            st to b.capabilities
         }
-        val r = withClient { it.query(commands) }
-        if (!onceDone && r[AtCommands.ONCE.first()]?.ok == true) onceDone = true
-        if (slowDue && r[AtCommands.READ_CFG]?.ok == true) lastSlow = TimeSource.Monotonic.markNow()
         _state.update { s ->
-            val status = StatusReader.merge(s.status, r)
             val sig = status.snapshot?.signal
             s.copy(
                 conn = Conn.Online,
                 status = status,
+                capabilities = caps,
                 history = (s.history + HistoryPoint(sig?.rsrp, sig?.sinr, sig?.rsrq)).takeLast(HISTORY),
             )
         }

@@ -25,12 +25,12 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberDialogState
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
-import rbs.at.AtCommands
 import rbs.at.BandMask
 import rbs.desktop.BarsPainter
 import rbs.desktop.DesktopPrefs
 import rbs.desktop.FloatingWidgetContent
-import rbs.router.AdbTransport
+import rbs.router.RouterBackendFactory
+import rbs.router.RouterDiscovery
 import rbs.router.RouterOps
 import rbs.router.RouterRepository
 import rbs.router.UiState
@@ -53,7 +53,13 @@ private fun tooltip(state: UiState): String {
 }
 
 fun main(args: Array<String>) {
-    val repo = RouterRepository(DesktopPrefs) { s -> AdbTransport(s.host, s.port) }
+    val repo = RouterRepository(
+        store = DesktopPrefs,
+        backendFactory = RouterBackendFactory::create,
+        routerDetector = { adbPort, httpPort ->
+            RouterDiscovery.detectOnLan(adbPort, httpPort)?.let { it.host to it.mode }
+        },
+    )
     repo.start()
     val startInWidget = "--widget" in args
     application {
@@ -164,7 +170,7 @@ fun main(args: Array<String>) {
                             title = "Lock to ${RouterOps.presetLabel(m, state.supportedMask)}",
                             body = "${BandMask.describe(state.cfg?.lteMask, state.supportedMask)} to ${BandMask.describe(m, state.supportedMask)}. " +
                                 "The router drops the mobile connection for a few seconds while it re-registers.",
-                            command = AtCommands.setLteBands(m),
+                            command = repo.previewBandSwitch(m),
                             confirm = "Switch",
                             onConfirm = {
                                 pending = null

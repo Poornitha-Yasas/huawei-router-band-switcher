@@ -21,8 +21,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
-import rbs.router.AdbTransport
 import rbs.router.Conn
+import rbs.router.RouterBackendFactory
+import rbs.router.RouterDiscovery
 import rbs.router.RouterRepository
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,7 +44,13 @@ object RepoHolder {
     private var repo: RouterRepository? = null
 
     fun get(context: Context): RouterRepository = repo ?: synchronized(this) {
-        repo ?: RouterRepository(AndroidSettings(context)) { s -> AdbTransport(s.host, s.port) }.also { repo = it }
+        repo ?: RouterRepository(
+            store = AndroidSettings(context),
+            backendFactory = RouterBackendFactory::create,
+            routerDetector = { adbPort, httpPort ->
+                RouterDiscovery.detectOnLan(adbPort, httpPort)?.let { it.host to it.mode }
+            },
+        ).also { repo = it }
     }
 }
 

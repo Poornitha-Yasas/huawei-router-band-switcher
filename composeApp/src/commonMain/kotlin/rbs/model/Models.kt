@@ -43,11 +43,23 @@ data class Operator(val mode: Int, val plmn: String, val act: Int)
 
 data class CaEntry(val index: Int, val ul: Int, val dl: Int, val active: Int)
 
-data class SysCfg(val acqOrder: String, val band: String, val roam: Int, val srvDomain: Int, val lteMask: ULong?) {
+data class SysCfg(
+    val acqOrder: String,
+    val band: String,
+    val roam: Int,
+    val srvDomain: Int,
+    val lteMask: ULong?,
+    val nrMask: Set<Int>? = null,
+    val nrRaw: String? = null,
+) {
     val mode: NetMode? get() = NetMode.fromCode(acqOrder)
 }
 
-data class SupportedCfg(val modes: List<String>, val lteMask: ULong)
+data class SupportedCfg(
+    val modes: List<String>,
+    val lteMask: ULong,
+    val nrBands: Set<Int> = emptySet(),
+)
 
 data class ScanCell(
     val earfcn: Int?,
@@ -69,6 +81,16 @@ data class RadioDetail(
     val sinrRx: List<Int>,
 )
 
+data class NrSignal(
+    val rsrp: Int? = null,
+    val rsrq: Double? = null,
+    val sinr: Double? = null,
+    val band: Int? = null,
+    val arfcn: Int? = null,
+    val pci: Int? = null,
+    val dlBwMhz: Double? = null,
+)
+
 data class Snapshot(
     val signal: Signal?,
     val freq: Freq?,
@@ -76,12 +98,14 @@ data class Snapshot(
     val sys: SysInfo?,
     val ca: List<CaEntry>,
     val radio: RadioDetail? = null,
+    val nr: NrSignal? = null,
 )
 
 data class HistoryPoint(val rsrp: Int?, val sinr: Double?, val rsrq: Double?)
 
 enum class NetMode(val code: String, val label: String) {
     AUTO("00", "Auto"),
+    NR("08", "5G only"),
     LTE("03", "4G only"),
     WCDMA("02", "3G only"),
     GSM("01", "2G only");
@@ -132,4 +156,24 @@ object LteBands {
     )
 
     fun fromEarfcn(earfcn: Int): Int? = earfcnRanges.firstOrNull { earfcn in it.first }?.second
+}
+
+object NrBands {
+    private val known = listOf(
+        LteBand(1, "2100", "FDD"),
+        LteBand(3, "1800", "FDD"),
+        LteBand(5, "850", "FDD"),
+        LteBand(7, "2600", "FDD"),
+        LteBand(8, "900", "FDD"),
+        LteBand(20, "800 DD", "FDD"),
+        LteBand(28, "700 APT", "FDD"),
+        LteBand(38, "2600", "TDD"),
+        LteBand(40, "2300", "TDD"),
+        LteBand(41, "2500", "TDD"),
+        LteBand(77, "3700 C-band", "TDD"),
+        LteBand(78, "3500 C-band", "TDD"),
+        LteBand(79, "4700", "TDD"),
+    ).associateBy { it.number }
+
+    fun of(n: Int): LteBand = known[n] ?: LteBand(n, "", "")
 }

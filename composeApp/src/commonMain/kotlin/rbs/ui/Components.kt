@@ -62,6 +62,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -376,6 +377,7 @@ fun Field(
     keyboardType: KeyboardType = KeyboardType.Text,
     note: String? = null,
     error: String? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier) {
@@ -390,6 +392,7 @@ fun Field(
             textStyle = TextStyle(color = Palette.Ink, fontSize = 18.sp, fontFamily = LocalFonts.current.mono, fontFeatureSettings = "tnum"),
             cursorBrush = SolidColor(Palette.Accent),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = visualTransformation,
             modifier = Modifier.fillMaxWidth().height(48.dp).onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = label },
             decorationBox = { inner -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { inner() } },

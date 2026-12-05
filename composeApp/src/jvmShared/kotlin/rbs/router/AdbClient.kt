@@ -7,7 +7,6 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
-import java.net.InetAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -34,7 +33,7 @@ class AdbClient(
         val s = Socket()
         try {
             if (port !in 1..65535) throw IOException("Invalid ADB port")
-            val address = resolvePrivateLanAddress()
+            val address = LanAddress.resolvePrivateLanAddress(host)
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(address, port), connectTimeoutMs)
             s.soTimeout = readTimeoutMs
@@ -129,17 +128,6 @@ class AdbClient(
         return Message(command, arg0, arg1, data)
     }
 
-    /** The application intentionally supports only a router on the local private network. */
-    private fun resolvePrivateLanAddress(): InetAddress {
-        val address = InetAddress.getByName(host.trim())
-        val bytes = address.address
-        val isIpv6UniqueLocal = bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC
-        if (!address.isSiteLocalAddress && !address.isLinkLocalAddress && !isIpv6UniqueLocal) {
-            throw IOException("Router address must resolve to a private LAN address")
-        }
-        return address
-    }
-
     companion object {
         private const val CNXN = 0x4e584e43
         private const val AUTH = 0x48545541
@@ -153,8 +141,12 @@ class AdbClient(
     }
 }
 
-class AdbTransport(private val host: String, private val port: Int) : RouterTransport {
-    private val client = AdbClient(host, port)
+class AdbTransport(
+    private val host: String,
+    private val port: Int,
+    connectTimeoutMs: Int = 5_000,
+) : RouterTransport {
+    private val client = AdbClient(host, port, connectTimeoutMs = connectTimeoutMs)
 
     override val cacheKey: String get() = "${host.trim()}:$port"
 

@@ -99,6 +99,7 @@ private fun Main(state: UiState, repo: RouterRepository, tab: Tab, platformContr
     quick?.let { m ->
         QuickConfirmDialog(
             state, m,
+            command = repo.previewBandSwitch(m),
             onConfirm = {
                 quick = null
                 repo.applyBands(m)

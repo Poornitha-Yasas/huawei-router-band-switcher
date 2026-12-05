@@ -21,10 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import rbs.at.AtCommands
 import rbs.at.BandMask
+import rbs.at.NrBandMask
 import rbs.model.LteBands
 import rbs.model.NetMode
+import rbs.model.NrBands
 import rbs.router.RouterOps
 import rbs.router.RouterRepository
 import rbs.router.UiState
@@ -34,6 +35,7 @@ private fun maskFor(selected: Set<Int>, supported: List<Int>): ULong =
 
 private sealed interface Pending {
     data class Bands(val mask: ULong, val from: String, val to: String) : Pending
+    data class NrBandsLock(val bands: Set<Int>, val from: String, val to: String) : Pending
     data class Mode(val mode: NetMode, val from: String) : Pending
 }
 
@@ -134,19 +136,90 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
             Body("Presets appear on the Signal tab, the Windows tray and widget, and the Android widget.", size = 13.sp, color = Palette.Ink3)
         }
 
+        val nrSupported = state.supported?.nrBands.orEmpty().sorted()
+        if (state.capabilities.canLockNrBands || nrSupported.isNotEmpty()) {
+            val availNr = if (nrSupported.isNotEmpty()) nrSupported else NrBandMask.COMMON_NR_BANDS.sorted()
+            val availNrSet = availNr.toSet()
+            val curNr = state.cfg?.nrMask
+            val curNrSet = curNr?.let { if (NrBandMask.isAll(it, availNrSet)) availNrSet else it.intersect(availNrSet) }.orEmpty()
+            var selectedNr by remember(curNr, availNrSet) { mutableStateOf(curNrSet) }
+            Section("5G NR bands · Beta", trailing = "${selectedNr.size} selected") {
+                BoxWithConstraints {
+                    val cols = if (maxWidth > 640.dp) 2 else 1
+                    val per = (availNr.size + cols - 1) / cols
+                    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                        availNr.chunked(per).forEach { col ->
+                            Column(Modifier.weight(1f)) {
+                                col.forEachIndexed { i, b ->
+                                    val info = NrBands.of(b)
+                                    Column {
+                                        Row(
+                                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !busy) {
+                                                selectedNr = if (b in selectedNr) selectedNr - b else selectedNr + b
+                                            },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Num("n$b", 18.sp, Modifier.width(64.dp), medium = true)
+                                            Column(Modifier.weight(1f)) {
+                                                Body(listOf(info.label, info.duplex).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "5G NR" }, color = Palette.Ink2, maxLines = 1)
+                                                if (state.snapshot?.nr?.band == b) Eyebrow("Serving now", color = Palette.Accent)
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Checkbox(
+                                                checked = b in selectedNr,
+                                                onCheckedChange = { selectedNr = if (b in selectedNr) selectedNr - b else selectedNr + b },
+                                                enabled = !busy,
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = Palette.Accent,
+                                                    uncheckedColor = Palette.Ink3,
+                                                    checkmarkColor = Palette.OnAccent,
+                                                ),
+                                            )
+                                        }
+                                        if (i < col.size - 1) Hairline()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuietButton("All", { selectedNr = availNrSet }, Modifier.weight(1f), enabled = !busy)
+                    QuietButton("None", { selectedNr = emptySet() }, Modifier.weight(1f), enabled = !busy)
+                    QuietButton("Undo", { selectedNr = curNrSet }, Modifier.weight(1f), enabled = !busy && selectedNr != curNrSet)
+                }
+                QuietButton(
+                    "Apply 5G NR lock",
+                    {
+                        val toBands = if (selectedNr == availNrSet) availNrSet else selectedNr
+                        pending = Pending.NrBandsLock(
+                            toBands,
+                            NrBandMask.describe(curNr, availNrSet),
+                            NrBandMask.describe(toBands, availNrSet),
+                        )
+                    },
+                    Modifier.fillMaxWidth(),
+                    enabled = !busy && selectedNr.isNotEmpty() && selectedNr != curNrSet,
+                )
+            }
+        }
+
         Section("Network mode", trailing = currentMode?.label) {
-            val modes = NetMode.entries.filter { m -> state.supported?.modes?.contains(m.code) ?: true }
+            val modes = NetMode.entries.filter { m -> state.supported?.modes?.contains(m.code) ?: (m != NetMode.NR) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 modes.forEach { m ->
-                    QuietButton(m.label.removeSuffix(" only"), { mode = m }, Modifier.weight(1f), enabled = !busy, selected = mode == m)
+                    QuietButton(m.label.removeSuffix(" only"), { mode = m }, Modifier.weight(1f), enabled = !busy && state.capabilities.canSetMode, selected = mode == m)
                 }
             }
             QuietButton(
                 "Apply mode",
                 { mode?.let { pending = Pending.Mode(it, currentMode?.label ?: "?") } },
                 Modifier.fillMaxWidth(),
-                enabled = !busy && mode != null && mode != currentMode && state.cfg != null,
+                enabled = !busy && state.capabilities.canSetMode && mode != null && mode != currentMode && state.cfg != null,
             )
+            if (!state.capabilities.canSetMode) {
+                Body("Network mode switching is not supported by this router backend.", size = 12.sp, color = Palette.Ink3)
+            }
         }
 
         CellScanSection(state, repo)
@@ -157,7 +230,7 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
             title = "Switch LTE bands?",
             body = "${p.from} to ${p.to}. The router drops the mobile connection for a few seconds while it re-registers. " +
                 "If the new bands have no coverage, the internet stays down until you change it back. The app keeps working over LAN.",
-            command = AtCommands.setLteBands(p.mask),
+            command = repo.previewBandSwitch(p.mask),
             confirm = "Switch",
             onConfirm = {
                 pending = null
@@ -165,10 +238,21 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
             },
             onDismiss = { pending = null },
         )
+        is Pending.NrBandsLock -> ConfirmSheet(
+            title = "Switch 5G NR bands? (Beta)",
+            body = "${p.from} to ${p.to}. Experimental 5G NR band locking may vary by E6888/CPE firmware.",
+            command = repo.previewNrBandSwitch(p.bands),
+            confirm = "Switch",
+            onConfirm = {
+                pending = null
+                repo.applyNrBands(p.bands)
+            },
+            onDismiss = { pending = null },
+        )
         is Pending.Mode -> ConfirmSheet(
             title = "Change network mode?",
             body = "${p.from} to ${p.mode.label}. The router drops the mobile connection for a few seconds while it re-registers.",
-            command = AtCommands.setMode(p.mode),
+            command = repo.previewModeSwitch(p.mode),
             confirm = "Change",
             onConfirm = {
                 pending = null

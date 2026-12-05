@@ -62,22 +62,22 @@ The app works with a router that has all three of these:
 
 | Requirement | Why |
 |---|---|
-| ADB open on the LAN (usually port `5555`) | The app connects over ADB. It never uses the web login. |
-| The modem AT channel at `/dev/appvcom1` | All reads and band changes go through this device. |
-| A Huawei LTE modem | The AT commands (`AT^HCSQ?`, `AT^HFREQINFO?`, `AT^SYSCFGEX`, ...) are Huawei's own. |
+| LAN access to the router | Connects over ADB (port `5555`) or the router's local Web HTTP API (port `80`). |
+| Supported router family | Huawei HiLink routers (via ADB or Web HTTP API without ADB) and Tozed/ZLT routers (`ZLT S10`, `S10G`, `S12`, `S50`) via Web HTTP API. |
+| Optional web credentials | Non-ADB web APIs use the router's web login (usually `admin` or `superadmin`) when required by the firmware. |
 
-In practice that means Huawei 4G HiLink routers and CPEs whose firmware leaves ADB on. A
-router from another brand works only if it exposes ADB, has `/dev/appvcom1`, and its modem
-answers Huawei AT commands. ZTE, TP-Link, Teltonika and other modems use different commands
-and won't work.
+In practice this covers:
+
+- **Huawei LTE CPEs with ADB** (`B310`, `B311`, `B315`, `B525` including `B525s-65a`/`p722`, `B535`, `B612`): probes `busybox-armv7l`, `busyboxx` (`timeout -t`), `busybox`, `toybox`, and AT nodes (`/dev/appvcom1`, `/dev/appvcom`, `/dev/ttyUSB*`, `/dev/smd7`).
+- **Huawei 4G/5G CPEs without ADB (Beta)** (stock `B310s-927`, `B311`, `B312`, `B315`, `B525`, `B535`, `B612`, `B618`, `B818`, `E6888` 5G): uses the Huawei HiLink XML Web API with both `password_type=4` and SCRAM-SHA-256 (`/api/user/challenge_login`) authentication, plus 5G NR signal metrics (`nrrsrp`, `nrsinr`, `nrrsrq`) and experimental 5G NR band locking (`/api/net/nr-band` / `<NRBand>`).
+- **Tozed / ZLT LTE CPEs without ADB (Beta)** (`ZLT S10`, `S10G`, `S12`, `S12 Pro`, `S50`): uses `/goform/` and `/reqproc/` HTTP endpoints. Note that some ISP-locked builds restrict band locking unless logged in with a `tech`/`superadmin` account.
 
 If you have run it on a model that works, open an issue with the model and firmware version so
 it can be listed here.
 
 ## What you need
 
-- A Huawei router whose firmware leaves ADB open on the LAN. The default here is `192.168.9.1:5555`; change it in Setup if yours differs (`192.168.8.1` is also common).
-- A shell on the router with BusyBox (`busybox-armv7l`, `busyboxx`, or `busybox` with `timeout`, `flock`, `sh`, and `printf`) and the modem AT channel at `/dev/appvcom1`. Both newer HiLink (`timeout <secs>`) and `p722`/B525s-65a (`busyboxx timeout -t <secs>`) layouts are auto-detected on connect. If those are missing, the app cannot reach the modem.
+- A Huawei HiLink router (with ADB or via its local Web HTTP API) or a ZLT/Tozed (`S10`, `S12`, `S50`) router on your LAN. In **Auto** mode the app checks ADB first and falls back to Huawei Web HTTP and ZLT Web HTTP automatically, or you can pick **Detect router** in Setup.
 - Android 8.0 or newer, or 64-bit Windows 10/11.
 - Phone or PC on the same trusted private network as the router. The app rejects public and loopback ADB addresses. There is no remote access, no port forwarding and no cloud. Because the router ADB service is unauthenticated, keep it disabled when not needed and never expose port 5555 beyond your private LAN.
 

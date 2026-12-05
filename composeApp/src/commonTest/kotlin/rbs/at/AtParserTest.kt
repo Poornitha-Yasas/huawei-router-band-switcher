@@ -217,4 +217,21 @@ class AtParserTest {
             AtScript.parseProbe("/system/bin/sh: unexpected error\n")
         }
     }
+
+    @Test
+    fun buildsExpandedPortAndNoFlockShellScripts() {
+        val ttyProfile = AtScript.parseProbe("@@PROBE_OK toybox std 0.2 /dev/ttyUSB2 0\n")
+        assertEquals("/dev/ttyUSB2", ttyProfile.atPort)
+        assertFalse(ttyProfile.hasFlock)
+        val toyboxScript = AtScript.build(listOf("AT^HCSQ?"), 3, 20, ttyProfile)
+        assertTrue(toyboxScript.startsWith("toybox timeout 30 toybox timeout 20 sh -c "))
+        assertTrue(toyboxScript.contains("exec 3<>/dev/ttyUSB2"))
+        assertFalse(toyboxScript.contains("flock"))
+
+        val shProfile = AtScript.parseProbe("@@PROBE_OK sh none 1 /dev/appvcom 0\n")
+        val shScript = AtScript.build(listOf("AT^HCSQ?"), 3, 20, shProfile)
+        assertTrue(shScript.startsWith("sh -c "))
+        assertTrue(shScript.contains("exec 3<>/dev/appvcom"))
+        assertFalse(shScript.contains("timeout"))
+    }
 }

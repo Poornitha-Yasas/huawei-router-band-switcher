@@ -3,9 +3,9 @@ package rbs.widget
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import rbs.at.AtCommands
 import rbs.at.BandMask
 import rbs.AndroidSettings
+import rbs.router.RouterOps
 import rbs.ui.AppTheme
 import rbs.ui.ConfirmSheet
 
@@ -17,14 +17,15 @@ class QuickSwitchActivity : ComponentActivity() {
             finish()
             return
         }
+        val settings = AndroidSettings(this).load()
         val data = WidgetCache.read(this)
         setContent {
-            AppTheme(AndroidSettings(this).load().theme) {
+            AppTheme(settings.theme) {
                 ConfirmSheet(
                     title = "Switch LTE bands?",
                     body = "${data.lockText}  →  ${BandMask.describe(mask, data.supportedMask)}\n\n" +
                         "The router drops the mobile connection for a few seconds while it re-registers.",
-                    command = AtCommands.setLteBands(mask),
+                    command = RouterOps.previewBandSwitch(settings.mode, mask),
                     confirm = "Switch",
                     onConfirm = {
                         WidgetWork.switch(this, mask)

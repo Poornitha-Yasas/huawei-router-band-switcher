@@ -35,6 +35,8 @@ class AtClient(
 ) {
     private var profile: ShellProfile? = initialProfile
 
+    fun currentProfile(): ShellProfile? = profile ?: cacheKey?.let { RouterProfileCache.get(it) }
+
     private suspend fun resolveProfile(): Pair<ShellProfile, Boolean> {
         profile?.let { return it to false }
         cacheKey?.let { RouterProfileCache.get(it) }?.let {

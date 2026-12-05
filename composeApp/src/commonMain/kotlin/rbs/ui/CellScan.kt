@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import rbs.at.AtCommands
 import rbs.model.ScanCell
 import rbs.router.Busy
 import rbs.router.Conn
@@ -26,14 +25,23 @@ fun CellScanSection(state: UiState, repo: RouterRepository) {
     val scanning = state.busy == Busy.SCANNING
     val cells = state.scan
 
+    val canScan = state.capabilities.canScanCells
     Section("Nearby cells", trailing = if (scanning) "scanning" else cells?.let { "${it.size} found" } ?: state.scanStatus) {
-        Body("Lists every LTE cell the modem can hear. While the scan runs, up to about 90 seconds, the data link can stall or drop.", size = 13.sp, color = Palette.Ink3)
+        Body(
+            if (canScan) {
+                "Lists every LTE cell the modem can hear. While the scan runs, up to about 90 seconds, the data link can stall or drop."
+            } else {
+                "Nearby cell scan is only supported on Huawei ADB routers and is unavailable on ${state.capabilities.backendLabel.ifEmpty { "this backend" }}."
+            },
+            size = 13.sp,
+            color = Palette.Ink3,
+        )
         if (scanning) Working()
         QuietButton(
             if (scanning) "Scanning, up to 90 s" else "Scan for cells",
             { confirm = true },
             Modifier.fillMaxWidth(),
-            enabled = state.busy == null && state.conn == Conn.Online,
+            enabled = canScan && state.busy == null && state.conn == Conn.Online,
         )
         if (!cells.isNullOrEmpty()) {
             Column {
@@ -54,7 +62,7 @@ fun CellScanSection(state: UiState, repo: RouterRepository) {
         ConfirmSheet(
             title = "Start a cell scan?",
             body = "The internet connection may stall for up to about 90 seconds while the modem scans.",
-            command = AtCommands.SCAN,
+            command = repo.previewScan(),
             confirm = "Scan",
             onConfirm = {
                 confirm = false

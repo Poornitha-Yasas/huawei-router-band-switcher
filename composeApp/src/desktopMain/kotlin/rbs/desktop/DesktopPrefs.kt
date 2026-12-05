@@ -1,5 +1,6 @@
 package rbs.desktop
 
+import rbs.router.ConnectionMode
 import rbs.router.Settings
 import rbs.router.SettingsStore
 import java.util.prefs.Preferences
@@ -14,6 +15,10 @@ object DesktopPrefs : SettingsStore {
         return Settings(
             host = prefs.get("host", d.host),
             port = prefs.getInt("port", d.port),
+            httpPort = prefs.getInt("httpPort", d.httpPort),
+            mode = ConnectionMode.entries.firstOrNull { it.name == prefs.get("mode", null) } ?: d.mode,
+            username = prefs.get("username", d.username),
+            password = prefs.get("password", d.password),
             pollSec = prefs.getInt("pollSec", d.pollSec),
             presets = Settings.decodePresets(prefs.get(Settings.PRESETS_KEY, null)),
             confirmQuick = prefs.getBoolean("confirmQuick", d.confirmQuick),
@@ -25,6 +30,10 @@ object DesktopPrefs : SettingsStore {
     override fun save(settings: Settings) {
         prefs.put("host", settings.host)
         prefs.putInt("port", settings.port)
+        prefs.putInt("httpPort", settings.httpPort)
+        prefs.put("mode", settings.mode.name)
+        prefs.put("username", settings.username)
+        prefs.put("password", settings.password)
         prefs.putInt("pollSec", settings.pollSec)
         prefs.put(Settings.PRESETS_KEY, Settings.encodePresets(settings.presets))
         prefs.putBoolean("confirmQuick", settings.confirmQuick)

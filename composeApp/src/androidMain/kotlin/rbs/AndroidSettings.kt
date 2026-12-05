@@ -1,9 +1,9 @@
 package rbs
 
 import android.content.Context
+import rbs.router.ConnectionMode
 import rbs.router.Settings
 import rbs.router.SettingsStore
-
 import rbs.router.ThemeMode
 
 class AndroidSettings(context: Context) : SettingsStore {
@@ -14,6 +14,10 @@ class AndroidSettings(context: Context) : SettingsStore {
         return Settings(
             host = prefs.getString("host", null) ?: d.host,
             port = prefs.getInt("port", d.port),
+            httpPort = prefs.getInt("httpPort", d.httpPort),
+            mode = ConnectionMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: d.mode,
+            username = prefs.getString("username", null) ?: d.username,
+            password = prefs.getString("password", null) ?: d.password,
             pollSec = prefs.getInt("pollSec", d.pollSec),
             presets = Settings.decodePresets(prefs.getString(Settings.PRESETS_KEY, null)),
             confirmQuick = prefs.getBoolean("confirmQuick", d.confirmQuick),
@@ -26,6 +30,10 @@ class AndroidSettings(context: Context) : SettingsStore {
         prefs.edit()
             .putString("host", settings.host)
             .putInt("port", settings.port)
+            .putInt("httpPort", settings.httpPort)
+            .putString("mode", settings.mode.name)
+            .putString("username", settings.username)
+            .putString("password", settings.password)
             .putInt("pollSec", settings.pollSec)
             .putString(Settings.PRESETS_KEY, Settings.encodePresets(settings.presets))
             .putBoolean("confirmQuick", settings.confirmQuick)
