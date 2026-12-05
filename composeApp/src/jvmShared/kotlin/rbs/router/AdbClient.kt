@@ -156,6 +156,8 @@ class AdbClient(
 class AdbTransport(private val host: String, private val port: Int) : RouterTransport {
     private val client = AdbClient(host, port)
 
+    override val cacheKey: String get() = "${host.trim()}:$port"
+
     override suspend fun shell(command: String): String = withContext(Dispatchers.IO) {
         try {
             client.shell(command)

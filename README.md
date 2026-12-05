@@ -77,7 +77,7 @@ it can be listed here.
 ## What you need
 
 - A Huawei router whose firmware leaves ADB open on the LAN. The default here is `192.168.9.1:5555`; change it in Setup if yours differs (`192.168.8.1` is also common).
-- A shell on the router with `busybox-armv7l` in `PATH` and the modem AT channel at `/dev/appvcom1`. That is the usual HiLink layout. If those are missing, the app cannot reach the modem.
+- A shell on the router with BusyBox (`busybox-armv7l`, `busyboxx`, or `busybox` with `timeout`, `flock`, `sh`, and `printf`) and the modem AT channel at `/dev/appvcom1`. Both newer HiLink (`timeout <secs>`) and `p722`/B525s-65a (`busyboxx timeout -t <secs>`) layouts are auto-detected on connect. If those are missing, the app cannot reach the modem.
 - Android 8.0 or newer, or 64-bit Windows 10/11.
 - Phone or PC on the same trusted private network as the router. The app rejects public and loopback ADB addresses. There is no remote access, no port forwarding and no cloud. Because the router ADB service is unauthenticated, keep it disabled when not needed and never expose port 5555 beyond your private LAN.
 
@@ -119,7 +119,7 @@ There are a few moving parts worth knowing about if you want to modify it:
 
 - `AdbClient` speaks the ADB wire protocol over a TCP socket. No `adb` binary, no server, no USB.
 - ADB replies are capped at 1 MiB and have a whole-command deadline, so a faulty or hostile endpoint cannot keep the app buffering output indefinitely.
-- `AtScript` builds a single `busybox sh -c` line. Each AT command is quoted, sent with CR, and read until the modem says `OK`, `ERROR`, `CME ERROR`, `CMS ERROR` or `COMMAND NOT SUPPORT`.
+- `AtScript` probes the router's BusyBox binary and `timeout` syntax on connect, then builds a single `sh -c` line. Each AT command is quoted, sent with CR, and read until the modem says `OK`, `ERROR`, `CME ERROR`, `CMS ERROR` or `COMMAND NOT SUPPORT`.
 - A `flock` around `/dev/appvcom1` plus per-command and total timeouts keeps two hung polls from stacking up. Printed markers separate the command from its reply, which is how `AtParser` maps answers back to the commands that produced them.
 - Reads happen on a timer. Writes (`AT^SYSCFGEX=...`) only happen after the confirmation dialog, so the app never changes bands just for looking.
 

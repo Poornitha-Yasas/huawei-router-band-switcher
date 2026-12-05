@@ -138,6 +138,8 @@ class RouterRepository(
             gate.withLock {
                 client?.close()
                 client = null
+                RouterProfileCache.invalidate("${old.host.trim()}:${old.port}")
+                RouterProfileCache.invalidate("${settings.host.trim()}:${settings.port}")
                 onceDone = false
                 lastSlow = null
             }

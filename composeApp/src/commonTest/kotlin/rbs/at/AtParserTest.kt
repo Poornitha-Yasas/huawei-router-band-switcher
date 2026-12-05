@@ -2,9 +2,13 @@ package rbs.at
 
 import rbs.model.NetMode
 import rbs.router.AtScript
+import rbs.router.ShellProfile
+import rbs.router.TimeoutStyle
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -145,5 +149,72 @@ class AtParserTest {
         assertTrue(s.contains(" rbs 3 'AT^HCSQ?' 'AT^SYSCFGEX=\"99\",40000000,2,4,5,,'"))
         assertTrue(s.startsWith("busybox-armv7l timeout 30 busybox-armv7l flock /dev/rbs.lock"))
         assertEquals("'a'\\''b'", AtScript.quote("a'b"))
+    }
+
+    @Test
+    fun buildsBusyboxxFlagTScriptAndDrainVariants() {
+        val flagT = AtScript.build(
+            listOf("AT^HCSQ?"),
+            perCommandSec = 3,
+            totalSec = 20,
+            profile = ShellProfile("busyboxx", TimeoutStyle.FLAG_T, "0.2"),
+        )
+        assertTrue(flagT.startsWith("busyboxx timeout -t 30 busyboxx flock /dev/rbs.lock busyboxx timeout -t 20 busyboxx sh -c"))
+        assertTrue(flagT.contains("while read -t 0.2 -r l <&3"))
+
+        val intDrain = AtScript.build(
+            listOf("AT^HCSQ?"),
+            perCommandSec = 3,
+            totalSec = 20,
+            profile = ShellProfile("/system/bin/busyboxx", TimeoutStyle.FLAG_T, "1"),
+        )
+        assertTrue(intDrain.startsWith("/system/bin/busyboxx timeout -t 30 /system/bin/busyboxx flock /dev/rbs.lock"))
+        assertTrue(intDrain.contains("while read -t 1 -r l <&3"))
+
+        val noDrain = AtScript.build(
+            listOf("AT^HCSQ?"),
+            perCommandSec = 3,
+            totalSec = 20,
+            profile = ShellProfile("busybox", TimeoutStyle.STANDARD, null),
+        )
+        assertFalse(noDrain.contains("read -t 0.2"))
+        assertTrue(noDrain.contains("while read -t \$P -r l <&3"))
+    }
+
+    @Test
+    fun parsesProbeResponsesAndRejectsInvalidOutputs() {
+        assertEquals(
+            ShellProfile("busybox-armv7l", TimeoutStyle.STANDARD, "0.2"),
+            AtScript.parseProbe("@@PROBE_OK busybox-armv7l std 0.2\r\n"),
+        )
+        assertEquals(
+            ShellProfile("busyboxx", TimeoutStyle.FLAG_T, "0.2"),
+            AtScript.parseProbe("@@PROBE_OK busyboxx t 0.2\n"),
+        )
+        assertEquals(
+            ShellProfile("/system/bin/busyboxx", TimeoutStyle.FLAG_T, "1"),
+            AtScript.parseProbe("@@PROBE_OK /system/bin/busyboxx t 1\n"),
+        )
+        assertEquals(
+            ShellProfile("busybox", TimeoutStyle.STANDARD, null),
+            AtScript.parseProbe("@@PROBE_OK busybox std none\n"),
+        )
+
+        val noPort = assertFailsWith<IllegalStateException> {
+            AtScript.parseProbe("@@PROBE_ERR no_port\n")
+        }
+        assertTrue(noPort.message!!.contains(AtScript.PORT))
+
+        val noBusybox = assertFailsWith<IllegalStateException> {
+            AtScript.parseProbe("@@PROBE_ERR no_busybox\n")
+        }
+        assertTrue(noBusybox.message!!.contains("busybox"))
+
+        assertFailsWith<IllegalStateException> {
+            AtScript.parseProbe("@@PROBE_OK busyboxx;id t 0.2\n")
+        }
+        assertFailsWith<IllegalStateException> {
+            AtScript.parseProbe("/system/bin/sh: unexpected error\n")
+        }
     }
 }
