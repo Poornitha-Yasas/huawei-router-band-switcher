@@ -21,6 +21,10 @@ import rbs.router.UiState
 
 @Composable
 fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -> Unit) {
+    if (state.settings.simpleView) {
+        SimpleSignalScreen(state, onQuick, onDismissAction)
+        return
+    }
     val snap = state.snapshot
     val sig = snap?.signal
     val freq = snap?.freq
@@ -58,7 +62,7 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
             Display(sig?.rsrp?.toString() ?: "--", hero, color = if (sig?.rsrp == null) Palette.Ink3 else Palette.Ink)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f, fill = false).padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Num("dBm RSRP", 13.sp, color = Palette.Ink3)
+                Num("Signal strength · dBm", 13.sp, color = Palette.Ink3)
                 Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 20.sp)
             }
         }
@@ -71,7 +75,7 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
         )
 
         Row(Modifier.fillMaxWidth().padding(top = 24.dp).height(IntrinsicSize.Min)) {
-            Metric("SINR", "dB", sig?.sinr?.f1(), sig?.sinr?.let(Quality::sinr), sig?.sinr?.let(Quality::sinrFraction) ?: 0f, Modifier.weight(1f))
+            Metric("Signal quality (SINR)", "dB", sig?.sinr?.f1(), sig?.sinr?.let(Quality::sinr), sig?.sinr?.let(Quality::sinrFraction) ?: 0f, Modifier.weight(1f))
             VHairline()
             Metric("RSRQ", "dB", sig?.rsrq?.f1(), sig?.rsrq?.let(Quality::rsrq), sig?.rsrq?.let(Quality::rsrqFraction) ?: 0f, Modifier.weight(1f).padding(start = 14.dp))
             VHairline()
@@ -140,6 +144,36 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
                 ),
             )
         }
+    }
+}
+
+@Composable
+private fun SimpleSignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -> Unit) {
+    val snap = state.snapshot
+    val sig = snap?.signal
+    val freq = snap?.freq
+    val service = snap?.sys?.hasService
+    Screen(bottom = if (state.settings.presets.isEmpty()) null else ({ QuickSwitchBar(state, onQuick) })) {
+        Eyebrow(if (service == false) "Mobile service unavailable" else "Your mobile connection")
+        Display(
+            freq?.let { f -> "Band ${f.band}" + LteBands.of(f.band).label.takeIf { it.isNotEmpty() }?.let { " · $it MHz" }.orEmpty() } ?: "Finding a band…",
+            28.sp,
+        )
+        Section("Signal strength", trailing = sig?.rsrp?.let { "$it dBm" }) {
+            Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 32.sp)
+            Meter(sig?.rsrp?.let(Quality::rsrpFraction) ?: 0f, Modifier.padding(top = 8.dp))
+            Body("How strong the signal is. Less negative is better: −80 is stronger than −110.", size = 13.sp, color = Palette.Ink3)
+        }
+        Section("Connection quality", trailing = sig?.sinr?.let { "${it.f1()} dB" }) {
+            Display(sig?.sinr?.let(Quality::sinr)?.label ?: "Waiting", 32.sp)
+            Meter(sig?.sinr?.let(Quality::sinrFraction) ?: 0f, Modifier.padding(top = 8.dp))
+            Body("How clean the signal is. Higher is better and usually means a faster, steadier connection.", size = 13.sp, color = Palette.Ink3)
+        }
+        Section("What to do") {
+            Body("If either result is Poor, try a different saved band below or move the router a little, then wait a few seconds for the readings to settle.")
+            Body("A band is simply a radio channel. Different bands can be faster or less busy at different times.", size = 13.sp, color = Palette.Ink3)
+        }
+        state.lastAction?.let { r -> Notice(r.message, r.success, Modifier.padding(top = 24.dp), onDismissAction) }
     }
 }
 

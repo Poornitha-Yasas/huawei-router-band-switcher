@@ -17,6 +17,7 @@ object DesktopPrefs : SettingsStore {
             pollSec = prefs.getInt("pollSec", d.pollSec),
             presets = Settings.decodePresets(prefs.get(Settings.PRESETS_KEY, null)),
             confirmQuick = prefs.getBoolean("confirmQuick", d.confirmQuick),
+            simpleView = prefs.getBoolean("simpleView", d.simpleView),
             theme = ThemeMode.entries.firstOrNull { it.name == prefs.get("theme", null) } ?: d.theme,
         )
     }
@@ -27,6 +28,7 @@ object DesktopPrefs : SettingsStore {
         prefs.putInt("pollSec", settings.pollSec)
         prefs.put(Settings.PRESETS_KEY, Settings.encodePresets(settings.presets))
         prefs.putBoolean("confirmQuick", settings.confirmQuick)
+        prefs.putBoolean("simpleView", settings.simpleView)
         prefs.put("theme", settings.theme.name)
         prefs.flush()
     }

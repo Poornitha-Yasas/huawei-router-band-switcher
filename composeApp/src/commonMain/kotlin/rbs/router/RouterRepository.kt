@@ -33,6 +33,7 @@ data class Settings(
     val pollSec: Int = 2,
     val presets: List<ULong> = DEFAULT_PRESETS,
     val confirmQuick: Boolean = true,
+    val simpleView: Boolean = true,
     val theme: ThemeMode = ThemeMode.SYSTEM,
 ) {
     companion object {
@@ -148,6 +149,8 @@ class RouterRepository(
     fun updatePresets(presets: List<ULong>) = updateSettings(_state.value.settings.copy(presets = presets.distinct()))
 
     fun setConfirmQuick(value: Boolean) = updateSettings(_state.value.settings.copy(confirmQuick = value))
+
+    fun setSimpleView(value: Boolean) = updateSettings(_state.value.settings.copy(simpleView = value))
 
     fun setTheme(value: ThemeMode) = updateSettings(_state.value.settings.copy(theme = value))
 

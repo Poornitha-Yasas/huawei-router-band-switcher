@@ -17,6 +17,7 @@ class AndroidSettings(context: Context) : SettingsStore {
             pollSec = prefs.getInt("pollSec", d.pollSec),
             presets = Settings.decodePresets(prefs.getString(Settings.PRESETS_KEY, null)),
             confirmQuick = prefs.getBoolean("confirmQuick", d.confirmQuick),
+            simpleView = prefs.getBoolean("simpleView", d.simpleView),
             theme = ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: d.theme,
         )
     }
@@ -28,6 +29,7 @@ class AndroidSettings(context: Context) : SettingsStore {
             .putInt("pollSec", settings.pollSec)
             .putString(Settings.PRESETS_KEY, Settings.encodePresets(settings.presets))
             .putBoolean("confirmQuick", settings.confirmQuick)
+            .putBoolean("simpleView", settings.simpleView)
             .putString("theme", settings.theme.name)
             .apply()
     }

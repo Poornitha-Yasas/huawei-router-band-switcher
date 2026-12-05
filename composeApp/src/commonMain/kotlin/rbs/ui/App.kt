@@ -1,7 +1,6 @@
 package rbs.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import rbs.router.Busy
@@ -72,7 +73,7 @@ fun App(repo: RouterRepository, platformControls: (@Composable () -> Unit)? = nu
 @Composable
 private fun BarTab(t: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.fillMaxHeight().clickable(onClick = onClick),
+        modifier.fillMaxHeight().selectable(selected = selected, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -84,7 +85,7 @@ private fun BarTab(t: Tab, selected: Boolean, modifier: Modifier, onClick: () ->
 
 @Composable
 private fun RailTab(t: Tab, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(52.dp).selectable(selected = selected, role = Role.Tab, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(2.dp, 20.dp).background(if (selected) Palette.Accent else Palette.Paper))
         Spacer(Modifier.width(20.dp))
         Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 15.sp)

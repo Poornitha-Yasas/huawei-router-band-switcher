@@ -55,6 +55,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -278,7 +281,7 @@ private fun ButtonBase(
     val shape = RoundedCornerShape(4.dp)
     Box(
         modifier.heightIn(min = 48.dp).clip(shape).background(bg(pressed)).border(1.dp, edge, shape)
-            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = src, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (compact) 4.dp else 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -318,7 +321,7 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun TextAction(text: String, onClick: () -> Unit, enabled: Boolean = true) {
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
+        Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Eyebrow(text, color = if (enabled) Palette.Accent else Palette.Disabled, size = 14.sp)
@@ -372,6 +375,7 @@ fun Field(
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
     note: String? = null,
+    error: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier) {
@@ -386,10 +390,12 @@ fun Field(
             textStyle = TextStyle(color = Palette.Ink, fontSize = 18.sp, fontFamily = LocalFonts.current.mono, fontFeatureSettings = "tnum"),
             cursorBrush = SolidColor(Palette.Accent),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            modifier = Modifier.fillMaxWidth().height(48.dp).onFocusChanged { focused = it.isFocused },
+            modifier = Modifier.fillMaxWidth().height(48.dp).onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = label },
             decorationBox = { inner -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { inner() } },
         )
         Box(Modifier.fillMaxWidth().height(if (focused) 2.dp else 1.dp).background(if (focused) Palette.Accent else Palette.Ink3))
+        if (error != null) Body(error, color = Palette.Alert, size = 12.sp)
     }
 }
 
