@@ -1,7 +1,7 @@
 # Router Band Switcher
 
-[![CI](https://github.com/kavishkashyamal/huawei-router-band-switcher/actions/workflows/ci.yml/badge.svg)](https://github.com/kavishkashyamal/huawei-router-band-switcher/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/kavishkashyamal/huawei-router-band-switcher)](https://github.com/kavishkashyamal/huawei-router-band-switcher/releases)
+[![CI](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/ci.yml/badge.svg)](https://github.com/l4km47/huawei-router-band-switcher/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/l4km47/huawei-router-band-switcher)](https://github.com/l4km47/huawei-router-band-switcher/releases)
 
 My Huawei router keeps hopping onto a congested band. The router can lock bands, but only
 behind the web login, and every change means logging in and digging through menus. Tools
