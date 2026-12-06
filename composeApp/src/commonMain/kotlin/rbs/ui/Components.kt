@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -176,13 +178,13 @@ fun VHairline(modifier: Modifier = Modifier) {
 
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().padding(top = 32.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-            Display(title, 19.sp, Modifier.weight(1f))
+    Column(modifier.fillMaxWidth().padding(top = 22.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Display(title, 17.sp, Modifier.weight(1f))
             if (trailing != null) Num(trailing, 12.sp, color = Palette.Ink3)
         }
         Hairline()
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
 
@@ -190,15 +192,15 @@ fun Section(title: String, modifier: Modifier = Modifier, trailing: String? = nu
 fun Screen(bottom: (@Composable RowScope.() -> Unit)? = null, busy: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 32.dp), content = content)
+            Column(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp), content = content)
         }
         if (bottom != null) {
             if (busy) Working() else Hairline()
             Box(Modifier.fillMaxWidth().background(Palette.Paper), contentAlignment = Alignment.Center) {
                 Row(
-                    Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     content = bottom,
                 )
             }
@@ -261,8 +263,8 @@ fun Scale(
 @Composable
 fun Chip(text: String, modifier: Modifier = Modifier, accent: Boolean = false) {
     val fg = if (accent) Palette.Accent else Palette.Ink2
-    Box(modifier.border(1.dp, fg.copy(alpha = 0.6f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Eyebrow(text, color = fg, size = 12.sp)
+    Box(modifier.border(1.dp, fg.copy(alpha = 0.6f), RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 3.dp)) {
+        Eyebrow(text, color = fg, size = 11.sp)
     }
 }
 
@@ -279,14 +281,14 @@ private fun ButtonBase(
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier.heightIn(min = 48.dp).clip(shape).background(bg(pressed)).border(1.dp, edge, shape)
+        modifier.heightIn(min = if (compact) 36.dp else 40.dp).clip(shape).background(bg(pressed)).border(1.dp, edge, shape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (compact) 4.dp else 18.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 6.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = fg, fontSize = if (compact) 14.sp else 15.sp, fontFamily = LocalFonts.current.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = fg, fontSize = if (compact) 13.sp else 14.sp, fontFamily = LocalFonts.current.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -322,10 +324,10 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun TextAction(text: String, onClick: () -> Unit, enabled: Boolean = true) {
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
+        Modifier.heightIn(min = 36.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Eyebrow(text, color = if (enabled) Palette.Accent else Palette.Disabled, size = 14.sp)
+        Eyebrow(text, color = if (enabled) Palette.Accent else Palette.Disabled, size = 13.sp)
     }
 }
 
@@ -356,11 +358,14 @@ fun ListRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Body(label, Modifier.weight(1f), color = Palette.Ink2, maxLines = 2)
-            if (value != null) Num(value, 14.sp, color = valueColor)
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Body(label, Modifier.weight(1f), size = 13.sp, color = Palette.Ink2, maxLines = 2)
+            if (value != null) {
+                Spacer(Modifier.width(8.dp))
+                Num(value, 13.sp, Modifier.widthIn(max = 220.dp), color = valueColor, maxLines = 2)
+            }
             if (trailing != null) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(8.dp))
                 trailing()
             }
         }
@@ -389,11 +394,11 @@ fun Field(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = TextStyle(color = Palette.Ink, fontSize = 18.sp, fontFamily = LocalFonts.current.mono, fontFeatureSettings = "tnum"),
+            textStyle = TextStyle(color = Palette.Ink, fontSize = 16.sp, fontFamily = LocalFonts.current.mono, fontFeatureSettings = "tnum"),
             cursorBrush = SolidColor(Palette.Accent),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = visualTransformation,
-            modifier = Modifier.fillMaxWidth().height(48.dp).onFocusChanged { focused = it.isFocused }
+            modifier = Modifier.fillMaxWidth().height(40.dp).onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = label },
             decorationBox = { inner -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { inner() } },
         )
@@ -406,7 +411,7 @@ fun Field(
 fun Sparkline(values: List<Double?>, min: Double, max: Double, guides: List<Double>, modifier: Modifier = Modifier, capacity: Int = 150) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 10.sp, fontFamily = LocalFonts.current.mono, color = Palette.Ink3, fontFeatureSettings = "tnum")
-    Canvas(modifier.fillMaxWidth().height(88.dp)) {
+    Canvas(modifier.fillMaxWidth().height(72.dp)) {
         val w = size.width
         val h = size.height
         fun y(v: Double) = (h - ((v - min) / (max - min)).coerceIn(0.0, 1.0) * h).toFloat()
@@ -452,10 +457,10 @@ fun ConfirmSheet(title: String, body: String, command: String?, confirm: String,
 @Composable
 fun ConfirmPanel(title: String, body: String, command: String?, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier.widthIn(max = 560.dp).fillMaxWidth().background(Palette.Paper).padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier.widthIn(max = 560.dp).fillMaxWidth().background(Palette.Paper).padding(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Display(title, 24.sp, maxLines = 2)
+        Display(title, 20.sp, maxLines = 2)
         Body(body)
         if (command != null) {
             Column(Modifier.fillMaxWidth().background(Palette.PaperDeep).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -463,7 +468,7 @@ fun ConfirmPanel(title: String, body: String, command: String?, confirm: String,
                 Num(command, 12.sp, color = Palette.Ink2, maxLines = 4)
             }
         }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuietButton("Cancel", onDismiss, Modifier.weight(1f))
             PrimaryButton(confirm, onConfirm, Modifier.weight(1f))
         }
@@ -477,7 +482,29 @@ fun Notice(text: String, ok: Boolean, modifier: Modifier = Modifier, onDismiss: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(if (ok) Palette.Accent else Palette.Alert))
-        Body(text, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp), color = Palette.Ink)
+        Body(text, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), size = 13.sp, color = Palette.Ink)
         if (onDismiss != null) TextAction("Dismiss", onDismiss)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> ChoiceRow(
+    items: List<T>,
+    label: (T) -> String,
+    selected: (T) -> Boolean,
+    onPick: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    minWidth: Dp = 72.dp,
+) {
+    FlowRow(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items.forEach { item ->
+            QuietButton(label(item), { onPick(item) }, Modifier.weight(1f).widthIn(min = minWidth), enabled = enabled, selected = selected(item), compact = true)
+        }
     }
 }

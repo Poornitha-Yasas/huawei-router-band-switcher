@@ -48,7 +48,7 @@ fun CellScanSection(state: UiState, repo: RouterRepository) {
                 ScanRow(listOf("Band", "EARFCN", "PCI", "RSRP", "PLMN", "TAC"), header = true)
                 Hairline()
                 cells.sortedByDescending { it.rsrp ?: -200 }.forEach { c ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         ScanRow(cellColumns(c))
                         Num(c.raw, 11.sp, color = Palette.Ink3, maxLines = 2)
                     }
@@ -87,7 +87,7 @@ private fun ScanRow(cols: List<String>, header: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = if (header) 8.dp else 0.dp)) {
         cols.forEachIndexed { i, s ->
             val m = Modifier.weight(1f)
-            if (header) Eyebrow(s, m) else Num(s, 13.sp, m, medium = i == 0)
+            if (header) Eyebrow(s, m) else Num(s, 12.sp, m, medium = i == 0)
         }
     }
 }

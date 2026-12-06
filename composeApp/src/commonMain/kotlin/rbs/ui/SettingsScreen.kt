@@ -50,22 +50,17 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
         },
     ) {
         Eyebrow(if (state.conn == Conn.Online) "Connected to" else "Not connected")
-        Display(state.settings.host, 40.sp)
+        Display(state.settings.host, 28.sp)
         val connSubtitle = when (state.settings.mode) {
             ConnectionMode.HUAWEI_ADB -> "ADB port ${state.settings.port}"
-            ConnectionMode.HUAWEI_HTTP, ConnectionMode.ZLT_HTTP -> "${state.settings.mode.label} · port ${state.settings.httpPort}"
+            ConnectionMode.HUAWEI_HTTP, ConnectionMode.ZLT_HTTP, ConnectionMode.HUAWEI_CPE_HTTP, ConnectionMode.ZTE_HTTP -> "${state.settings.mode.label} · port ${state.settings.httpPort}"
             ConnectionMode.AUTO -> "Auto (ADB ${state.settings.port} / Web ${state.settings.httpPort})"
         }
         Num("$connSubtitle · refresh every ${state.settings.pollSec} s", 12.sp, Modifier.padding(top = 8.dp), color = Palette.Ink2)
 
         Section("Router connection", trailing = state.capabilities.backendLabel.takeIf { it.isNotEmpty() }?.let { if (state.capabilities.isBeta) "$it · Beta" else it }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConnectionMode.entries.forEach { m ->
-                    val label = if (m.isBeta) "${m.label} *" else m.label
-                    QuietButton(label, { mode = m }, Modifier.weight(1f), selected = mode == m, compact = true)
-                }
-            }
-            Body("* Beta experiments: Web HTTP backends (Huawei 4G/5G E6888, ZLT S10/S12/S50) and non-standard ADB fallbacks.", size = 12.sp, color = Palette.Ink3)
+            ChoiceRow(ConnectionMode.entries, { if (it.isBeta) "${it.label} *" else it.label }, { mode == it }, { mode = it }, minWidth = 96.dp)
+            Body("* Beta experiments: Web HTTP backends (Huawei 4G/5G E6888, Huawei B2368 eCPE over HTTPS, ZLT S10/S12/S50, ZTE MF pocket routers) and non-standard ADB fallbacks.", size = 12.sp, color = Palette.Ink3)
             Field("Router IP", host, { host = it }, Modifier.fillMaxWidth(), KeyboardType.Uri, error = input.hostError)
             if (repo.canDetectRouter) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -92,17 +87,17 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
                 }
                 detectMsg?.let { Body(it, size = 12.sp, color = Palette.Ink2) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (mode == ConnectionMode.AUTO || mode == ConnectionMode.HUAWEI_ADB) {
                     Field("ADB port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number, error = input.portError)
                 }
                 if (mode != ConnectionMode.HUAWEI_ADB) {
                     Field("Web port", httpPort, { httpPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number, error = input.httpPortError)
                 }
-                Field("Refresh", poll, { poll = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), KeyboardType.Number, note = "seconds", error = input.pollError)
+                Field("Refresh", poll, { poll = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), KeyboardType.Number, note = "s", error = input.pollError)
             }
             if (mode != ConnectionMode.HUAWEI_ADB) {
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Field("Username", username, { username = it }, Modifier.weight(1f))
                     Field("Password", password, { password = it }, Modifier.weight(1f), KeyboardType.Password, note = "optional", visualTransformation = PasswordVisualTransformation())
                 }
@@ -128,11 +123,7 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
             )
         }
         Section("Appearance", trailing = state.settings.theme.label) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.entries.forEach { m ->
-                    QuietButton(m.label, { repo.setTheme(m) }, Modifier.weight(1f), selected = state.settings.theme == m)
-                }
-            }
+            ChoiceRow(ThemeMode.entries, { it.label }, { state.settings.theme == it }, repo::setTheme)
         }
         Section("Display") {
             ListRow("Simple view", trailing = { Toggle(state.settings.simpleView, repo::setSimpleView) })

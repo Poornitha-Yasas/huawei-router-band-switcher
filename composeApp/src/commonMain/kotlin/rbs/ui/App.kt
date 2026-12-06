@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
@@ -33,16 +38,18 @@ import rbs.router.Busy
 import rbs.router.Conn
 import rbs.router.RouterRepository
 import rbs.router.UiState
+import rbs.schedule.ScheduleController
 
-enum class Tab(val label: String) {
-    SIGNAL("Signal"),
-    BANDS("Bands"),
-    AIM("Aim"),
-    SETTINGS("Setup"),
+enum class Tab(val label: String, val icon: ImageVector) {
+    SIGNAL("Signal", AppIcons.Signal),
+    BANDS("Bands", AppIcons.Bands),
+    AIM("Aim", AppIcons.Aim),
+    SCHEDULE("Schedule", AppIcons.Schedule),
+    SETTINGS("Setup", AppIcons.Settings),
 }
 
 @Composable
-fun App(repo: RouterRepository, platformControls: (@Composable () -> Unit)? = null) {
+fun App(repo: RouterRepository, schedules: ScheduleController? = null, platformControls: (@Composable () -> Unit)? = null) {
     val state by repo.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.SIGNAL) }
     AppTheme(state.settings.theme) {
@@ -50,17 +57,17 @@ fun App(repo: RouterRepository, platformControls: (@Composable () -> Unit)? = nu
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 if (maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.width(132.dp).fillMaxHeight().padding(top = 72.dp)) {
+                        Column(Modifier.width(148.dp).fillMaxHeight().padding(top = 56.dp)) {
                             Tab.entries.forEach { t -> RailTab(t, tab == t) { tab = t } }
                         }
                         VHairline()
-                        Main(state, repo, tab, platformControls, Modifier.weight(1f))
+                        Main(state, repo, tab, schedules, platformControls, Modifier.weight(1f))
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
-                        Main(state, repo, tab, platformControls, Modifier.weight(1f))
+                        Main(state, repo, tab, schedules, platformControls, Modifier.weight(1f))
                         Hairline()
-                        Row(Modifier.fillMaxWidth().height(64.dp)) {
+                        Row(Modifier.fillMaxWidth().height(56.dp)) {
                             Tab.entries.forEach { t -> BarTab(t, tab == t, Modifier.weight(1f)) { tab = t } }
                         }
                     }
@@ -77,23 +84,28 @@ private fun BarTab(t: Tab, selected: Boolean, modifier: Modifier, onClick: () ->
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 14.sp)
-        Spacer(Modifier.height(6.dp))
-        Box(Modifier.size(20.dp, 2.dp).background(if (selected) Palette.Accent else Palette.Paper))
+        val tint = if (selected) Palette.Accent else Palette.Ink3
+        Box(Modifier.size(40.dp, 26.dp).clip(RoundedCornerShape(13.dp)).background(if (selected) Palette.Accent.copy(alpha = 0.14f) else Palette.Paper), contentAlignment = Alignment.Center) {
+            Icon(t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(2.dp))
+        Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 11.sp)
     }
 }
 
 @Composable
 private fun RailTab(t: Tab, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).selectable(selected = selected, role = Role.Tab, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(44.dp).selectable(selected = selected, role = Role.Tab, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(2.dp, 20.dp).background(if (selected) Palette.Accent else Palette.Paper))
-        Spacer(Modifier.width(20.dp))
-        Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 15.sp)
+        Spacer(Modifier.width(14.dp))
+        Icon(t.icon, contentDescription = null, tint = if (selected) Palette.Accent else Palette.Ink3, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 14.sp)
     }
 }
 
 @Composable
-private fun Main(state: UiState, repo: RouterRepository, tab: Tab, platformControls: (@Composable () -> Unit)?, modifier: Modifier) {
+private fun Main(state: UiState, repo: RouterRepository, tab: Tab, schedules: ScheduleController?, platformControls: (@Composable () -> Unit)?, modifier: Modifier) {
     var quick by remember { mutableStateOf<ULong?>(null) }
     val onQuick: (ULong) -> Unit = { m -> if (state.settings.confirmQuick) quick = m else repo.applyBands(m) }
     quick?.let { m ->
@@ -115,6 +127,7 @@ private fun Main(state: UiState, repo: RouterRepository, tab: Tab, platformContr
                 Tab.SIGNAL -> SignalScreen(state, onQuick, repo::dismissAction)
                 Tab.BANDS -> BandsScreen(state, repo)
                 Tab.AIM -> AimScreen(state, repo)
+                Tab.SCHEDULE -> ScheduleScreen(state, schedules)
                 Tab.SETTINGS -> SettingsScreen(state, repo, platformControls)
             }
         }
@@ -134,15 +147,15 @@ private fun Header(state: UiState) {
         null -> word
     }
     Row(
-        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(if (state.busy != null) Status.WORKING else status)
         Spacer(Modifier.width(10.dp))
-        Eyebrow(label, color = Palette.Ink, size = 14.sp)
+        Eyebrow(label, color = Palette.Ink, size = 13.sp)
         Spacer(Modifier.width(10.dp))
         Num(detail, 12.sp, Modifier.weight(1f), color = Palette.Ink3)
         Spacer(Modifier.width(10.dp))
-        Num(state.status.model ?: "--", 12.sp, color = Palette.Ink2)
+        Num(state.status.model ?: "--", 12.sp, Modifier.widthIn(max = 120.dp), color = Palette.Ink2)
     }
 }

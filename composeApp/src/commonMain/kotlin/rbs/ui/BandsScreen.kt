@@ -4,6 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +42,7 @@ private sealed interface Pending {
     data class Mode(val mode: NetMode, val from: String) : Pending
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BandsScreen(state: UiState, repo: RouterRepository) {
     val supportedMask = state.supportedMask
@@ -57,20 +61,20 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
     Screen(
         bottom = if (supported.isEmpty()) null else ({
             Column(Modifier.weight(1f)) {
-                Num("${selected.size} of ${supported.size}", 16.sp, medium = true)
+                Num("${selected.size} of ${supported.size}", 14.sp, medium = true)
                 Eyebrow(if (selected == currentSet) "bands, unchanged" else "bands selected")
             }
             PrimaryButton(
                 "Apply lock",
                 { pending = Pending.Bands(selMask, BandMask.describe(currentMask, supportedMask), BandMask.describe(selMask, supportedMask)) },
-                Modifier.width(168.dp),
+                Modifier.widthIn(min = 112.dp, max = 160.dp),
                 enabled = canApply,
             )
         }),
     ) {
         Eyebrow("Current lock")
-        Display(BandMask.describe(currentMask, supportedMask), 40.sp, maxLines = 2)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Display(BandMask.describe(currentMask, supportedMask), 28.sp, maxLines = 2)
+        FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Num(currentMode?.label ?: state.cfg?.acqOrder ?: "--", 12.sp, color = Palette.Ink2)
             Num("Serving " + (state.snapshot?.freq?.let { "B${it.band}" } ?: "--"), 12.sp, color = Palette.Ink2)
             Num(currentMask?.let { "0x${BandMask.hex(it)}" } ?: "--", 12.sp, color = Palette.Ink3)
@@ -80,7 +84,7 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
             Notice(
                 r.message + if (r.success) ". Now ${BandMask.describe(currentMask, supportedMask)}." else "",
                 r.success,
-                Modifier.padding(top = 20.dp),
+                Modifier.padding(top = 14.dp),
                 repo::dismissAction,
             )
         }
@@ -154,14 +158,14 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
                                     val info = NrBands.of(b)
                                     Column {
                                         Row(
-                                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !busy) {
+                                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = !busy) {
                                                 selectedNr = if (b in selectedNr) selectedNr - b else selectedNr + b
                                             },
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Num("n$b", 18.sp, Modifier.width(64.dp), medium = true)
+                                            Num("n$b", 15.sp, Modifier.width(52.dp), medium = true)
                                             Column(Modifier.weight(1f)) {
-                                                Body(listOf(info.label, info.duplex).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "5G NR" }, color = Palette.Ink2, maxLines = 1)
+                                                Body(listOf(info.label, info.duplex).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "5G NR" }, size = 13.sp, color = Palette.Ink2, maxLines = 1)
                                                 if (state.snapshot?.nr?.band == b) Eyebrow("Serving now", color = Palette.Accent)
                                             }
                                             Spacer(Modifier.width(8.dp))
@@ -206,11 +210,7 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
 
         Section("Network mode", trailing = currentMode?.label) {
             val modes = NetMode.entries.filter { m -> state.supported?.modes?.contains(m.code) ?: (m != NetMode.NR) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                modes.forEach { m ->
-                    QuietButton(m.label.removeSuffix(" only"), { mode = m }, Modifier.weight(1f), enabled = !busy && state.capabilities.canSetMode, selected = mode == m)
-                }
-            }
+            ChoiceRow(modes, { it.label.removeSuffix(" only") }, { mode == it }, { mode = it }, enabled = !busy && state.capabilities.canSetMode)
             QuietButton(
                 "Apply mode",
                 { mode?.let { pending = Pending.Mode(it, currentMode?.label ?: "?") } },
@@ -269,12 +269,12 @@ private fun BandRow(band: Int, selected: Boolean, serving: Boolean, enabled: Boo
     val info = LteBands.of(band)
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled, onClick = onClick),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = enabled, onClick = onClick),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Num("B$band", 18.sp, Modifier.width(64.dp), medium = true)
+            Num("B$band", 15.sp, Modifier.width(52.dp), medium = true)
             Column(Modifier.weight(1f)) {
-                Body(listOf(info.label, info.duplex).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "LTE" }, color = Palette.Ink2, maxLines = 1)
+                Body(listOf(info.label, info.duplex).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "LTE" }, size = 13.sp, color = Palette.Ink2, maxLines = 1)
                 if (serving) Eyebrow("Serving now", color = Palette.Accent)
             }
             Spacer(Modifier.width(8.dp))

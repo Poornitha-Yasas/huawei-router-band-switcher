@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,20 +51,20 @@ fun AimScreen(state: UiState, repo: RouterRepository) {
                 Eyebrow("Best this session")
                 Num(
                     best?.let { b -> "$b dBm" + (bestSinr?.let { "  ·  SINR ${it.f1()} dB" } ?: "") } ?: "--",
-                    16.sp,
+                    14.sp,
                     medium = true,
                 )
             }
-            QuietButton("Reset", { best = null; bestSinr = null }, Modifier.width(112.dp), enabled = best != null)
+            QuietButton("Reset", { best = null; bestSinr = null }, Modifier.widthIn(min = 88.dp), enabled = best != null)
         },
     ) {
         Eyebrow(band?.let { "Band $it  ·  refreshing about every 0.7 s" } ?: "Waiting for signal")
         BoxWithConstraints(Modifier.padding(top = 8.dp)) {
-        val hero = (maxWidth.value * 0.3f).coerceAtMost(136f).sp
+        val hero = (maxWidth.value * 0.25f).coerceAtMost(104f).sp
         Row(verticalAlignment = Alignment.Bottom) {
             Display(rsrp?.toString() ?: "--", hero, color = if (rsrp == null) Palette.Ink3 else Palette.Ink)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f, fill = false).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f, fill = false).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Num("dBm RSRP", 13.sp, color = Palette.Ink3)
                 Display(
                     when {
@@ -71,7 +72,7 @@ fun AimScreen(state: UiState, repo: RouterRepository) {
                         delta >= 0 -> "At best"
                         else -> "$delta from best"
                     },
-                    20.sp,
+                    17.sp,
                     color = if (delta != null && delta >= 0) Palette.Accent else Palette.Ink,
                 )
             }
@@ -85,16 +86,16 @@ fun AimScreen(state: UiState, repo: RouterRepository) {
             best = best?.toDouble(),
         )
 
-        Row(Modifier.fillMaxWidth().padding(top = 28.dp).height(IntrinsicSize.Min)) {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp).height(IntrinsicSize.Min)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Eyebrow("SINR dB", color = Palette.Ink2)
-                Num(sinr?.f1() ?: "--", 36.sp, color = if (sinr == null) Palette.Ink3 else Palette.Ink)
+                Num(sinr?.f1() ?: "--", 28.sp, color = if (sinr == null) Palette.Ink3 else Palette.Ink)
                 Eyebrow(sinr?.let { Quality.sinr(it).label } ?: "--")
             }
             VHairline()
             Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Eyebrow("RSRQ dB", color = Palette.Ink2)
-                Num(sig?.rsrq?.f1() ?: "--", 36.sp, color = if (sig?.rsrq == null) Palette.Ink3 else Palette.Ink)
+                Num(sig?.rsrq?.f1() ?: "--", 28.sp, color = if (sig?.rsrq == null) Palette.Ink3 else Palette.Ink)
                 Eyebrow(sig?.rsrq?.let { Quality.rsrq(it).label } ?: "--")
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,23 +60,24 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
                         }
                         else -> "No band yet"
                     },
-                    22.sp,
+                    19.sp,
+                    maxLines = 2,
                 )
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(start = 8.dp).widthIn(max = 140.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 state.cfg?.lteMask?.let { Chip("Lock " + RouterOps.presetLabel(it, state.supportedMask)) }
                 if (sys != null && !sys.hasService) Chip("No service", accent = true)
             }
         }
 
-        BoxWithConstraints(Modifier.padding(top = 20.dp)) {
-        val hero = (maxWidth.value * 0.27f).coerceAtMost(104f).sp
+        BoxWithConstraints(Modifier.padding(top = 12.dp)) {
+        val hero = (maxWidth.value * 0.22f).coerceAtMost(84f).sp
         Row(verticalAlignment = Alignment.Bottom) {
             Display(sig?.rsrp?.toString() ?: "--", hero, color = if (sig?.rsrp == null) Palette.Ink3 else Palette.Ink)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f, fill = false).padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Num("Signal strength · dBm", 13.sp, color = Palette.Ink3)
-                Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 20.sp)
+            Column(Modifier.weight(1f, fill = false).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Num("Signal · dBm", 12.sp, color = Palette.Ink3)
+                Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 17.sp)
             }
         }
         }
@@ -86,16 +88,16 @@ fun SignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismissAction: () -
             Modifier.padding(top = 6.dp),
         )
 
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp).height(IntrinsicSize.Min)) {
-            Metric("Signal quality (SINR)", "dB", sig?.sinr?.f1(), sig?.sinr?.let(Quality::sinr), sig?.sinr?.let(Quality::sinrFraction) ?: 0f, Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp).height(IntrinsicSize.Min)) {
+            Metric("SINR", "dB", sig?.sinr?.f1(), sig?.sinr?.let(Quality::sinr), sig?.sinr?.let(Quality::sinrFraction) ?: 0f, Modifier.weight(1f))
             VHairline()
-            Metric("RSRQ", "dB", sig?.rsrq?.f1(), sig?.rsrq?.let(Quality::rsrq), sig?.rsrq?.let(Quality::rsrqFraction) ?: 0f, Modifier.weight(1f).padding(start = 14.dp))
+            Metric("RSRQ", "dB", sig?.rsrq?.f1(), sig?.rsrq?.let(Quality::rsrq), sig?.rsrq?.let(Quality::rsrqFraction) ?: 0f, Modifier.weight(1f).padding(start = 10.dp))
             VHairline()
-            Metric("RSSI", "dBm", sig?.rssi?.toString(), sig?.rssi?.let(Quality::rssi), sig?.rssi?.let(Quality::rssiFraction) ?: 0f, Modifier.weight(1f).padding(start = 14.dp))
+            Metric("RSSI", "dBm", sig?.rssi?.toString(), sig?.rssi?.let(Quality::rssi), sig?.rssi?.let(Quality::rssiFraction) ?: 0f, Modifier.weight(1f).padding(start = 10.dp))
         }
 
         state.lastAction?.let { r ->
-            Notice(r.message, r.success, Modifier.padding(top = 24.dp), onDismissAction)
+            Notice(r.message, r.success, Modifier.padding(top = 16.dp), onDismissAction)
         }
 
         BoxWithConstraints {
@@ -184,15 +186,16 @@ private fun SimpleSignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismi
         Eyebrow(if (service == false) "Mobile service unavailable" else "Your mobile connection")
         Display(
             freq?.let { f -> "Band ${f.band}" + LteBands.of(f.band).label.takeIf { it.isNotEmpty() }?.let { " · $it MHz" }.orEmpty() } ?: "Finding a band…",
-            28.sp,
+            22.sp,
+            maxLines = 2,
         )
         Section("Signal strength", trailing = sig?.rsrp?.let { "$it dBm" }) {
-            Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 32.sp)
+            Display(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "Waiting", 26.sp)
             Meter(sig?.rsrp?.let(Quality::rsrpFraction) ?: 0f, Modifier.padding(top = 8.dp))
             Body("How strong the signal is. Less negative is better: −80 is stronger than −110.", size = 13.sp, color = Palette.Ink3)
         }
         Section("Connection quality", trailing = sig?.sinr?.let { "${it.f1()} dB" }) {
-            Display(sig?.sinr?.let(Quality::sinr)?.label ?: "Waiting", 32.sp)
+            Display(sig?.sinr?.let(Quality::sinr)?.label ?: "Waiting", 26.sp)
             Meter(sig?.sinr?.let(Quality::sinrFraction) ?: 0f, Modifier.padding(top = 8.dp))
             Body("How clean the signal is. Higher is better and usually means a faster, steadier connection.", size = 13.sp, color = Palette.Ink3)
         }
@@ -200,7 +203,7 @@ private fun SimpleSignalScreen(state: UiState, onQuick: (ULong) -> Unit, onDismi
             Body("If either result is Poor, try a different saved band below or move the router a little, then wait a few seconds for the readings to settle.")
             Body("A band is simply a radio channel. Different bands can be faster or less busy at different times.", size = 13.sp, color = Palette.Ink3)
         }
-        state.lastAction?.let { r -> Notice(r.message, r.success, Modifier.padding(top = 24.dp), onDismissAction) }
+        state.lastAction?.let { r -> Notice(r.message, r.success, Modifier.padding(top = 16.dp), onDismissAction) }
     }
 }
 
@@ -224,13 +227,13 @@ fun Rows(items: List<Pair<String, String>>) {
 
 @Composable
 private fun Metric(label: String, unit: String, value: String?, level: Level?, fraction: Float, modifier: Modifier) {
-    Column(modifier.padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Eyebrow(label, color = Palette.Ink2)
+            Eyebrow(label, Modifier.weight(1f, fill = false), color = Palette.Ink2)
             Spacer(Modifier.width(4.dp))
             Num(unit, 11.sp, color = Palette.Ink3)
         }
-        Num(value ?: "--", 26.sp, color = if (value == null) Palette.Ink3 else Palette.Ink)
+        Num(value ?: "--", 21.sp, color = if (value == null) Palette.Ink3 else Palette.Ink)
         Meter(fraction, height = 2.dp)
         Eyebrow(level?.label ?: "--", color = if (level == Level.POOR) Palette.Alert else Palette.Ink3)
     }

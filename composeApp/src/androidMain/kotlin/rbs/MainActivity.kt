@@ -27,6 +27,7 @@ import rbs.router.RouterDiscovery
 import rbs.router.RouterRepository
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import rbs.schedule.ScheduleAndroid
 import rbs.ui.App
 import rbs.ui.themeColors
 import rbs.ui.Body
@@ -42,6 +43,8 @@ import rbs.widget.WidgetCache
 object RepoHolder {
     @Volatile
     private var repo: RouterRepository? = null
+
+    fun peek(): RouterRepository? = repo
 
     fun get(context: Context): RouterRepository = repo ?: synchronized(this) {
         repo ?: RouterRepository(
@@ -68,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 val bar = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
                 enableEdgeToEdge(bar, bar)
             }
-            App(repo) { LiveWidgetControls() }
+            App(repo, ScheduleAndroid.controller(applicationContext)) { LiveWidgetControls() }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -93,6 +96,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         repo.start(OWNER)
+        ScheduleAndroid.controller(this).reload()
+        ScheduleAndroid.rearm(this)
         if (LiveWidget.isEnabled(this) && LiveWidget.hasWidget(this)) {
             askNotifications()
             LiveWidget.start(this)

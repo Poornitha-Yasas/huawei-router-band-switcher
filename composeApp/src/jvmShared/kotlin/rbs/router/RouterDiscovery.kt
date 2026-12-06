@@ -19,7 +19,11 @@ object RouterBackendFactory {
         ConnectionMode.HUAWEI_ADB -> HuaweiAdbBackend(AtClient(AdbTransport(settings.host, settings.port)))
         ConnectionMode.HUAWEI_HTTP -> HuaweiHttpBackend(settings.host, settings.httpPort, settings.username, settings.password)
         ConnectionMode.ZLT_HTTP -> ZltHttpBackend(settings.host, settings.httpPort, settings.username, settings.password)
+        ConnectionMode.ZTE_HTTP -> ZteHttpBackend(settings.host, settings.httpPort, settings.password)
+        ConnectionMode.HUAWEI_CPE_HTTP -> HuaweiCpeHttpBackend(settings.host, cpePort(settings.httpPort), settings.username, settings.password)
     }
+
+    fun cpePort(httpPort: Int): Int = if (httpPort == 80) 443 else httpPort
 }
 
 class AutoRouterBackend(
@@ -58,6 +62,13 @@ class AutoRouterBackend(
         }
         errors += "Huawei Web :${settings.httpPort}"
 
+        if (ZteHttpBackend.probe(settings.host, settings.httpPort)) {
+            val zte = ZteHttpBackend(settings.host, settings.httpPort, settings.password)
+            delegate = zte
+            return zte
+        }
+        errors += "ZTE Web :${settings.httpPort}"
+
         // 3. Try ZLT / Tozed HTTP API (S10, S12, S50)
         if (RouterDiscovery.probeZltHttp(settings.host, settings.httpPort)) {
             val zltHttp = ZltHttpBackend(settings.host, settings.httpPort, settings.username, settings.password)
@@ -65,6 +76,14 @@ class AutoRouterBackend(
             return zltHttp
         }
         errors += "ZLT Web :${settings.httpPort}"
+
+        val cpePort = RouterBackendFactory.cpePort(settings.httpPort)
+        if (HuaweiCpeHttpBackend.probe(settings.host, cpePort)) {
+            val cpe = HuaweiCpeHttpBackend(settings.host, cpePort, settings.username, settings.password)
+            delegate = cpe
+            return cpe
+        }
+        errors += "Huawei eCPE :$cpePort"
 
         throw IllegalStateException("Router unreachable on ${settings.host} (tried ${errors.joinToString("; ")})")
     }
@@ -161,8 +180,15 @@ object RouterDiscovery {
         if (probeHuaweiHttp(host, httpPort, timeoutMs = 900)) {
             return DetectedRouter(host, ConnectionMode.HUAWEI_HTTP, "Huawei Web ($host:$httpPort)")
         }
+        if (ZteHttpBackend.probe(host, httpPort, timeoutMs = 900)) {
+            return DetectedRouter(host, ConnectionMode.ZTE_HTTP, "ZTE Web ($host:$httpPort)")
+        }
         if (probeZltHttp(host, httpPort, timeoutMs = 900)) {
             return DetectedRouter(host, ConnectionMode.ZLT_HTTP, "ZLT Web ($host:$httpPort)")
+        }
+        val cpePort = RouterBackendFactory.cpePort(httpPort)
+        if (HuaweiCpeHttpBackend.probe(host, cpePort, timeoutMs = 900)) {
+            return DetectedRouter(host, ConnectionMode.HUAWEI_CPE_HTTP, "Huawei B2368 eCPE ($host:$cpePort)")
         }
         return null
     }

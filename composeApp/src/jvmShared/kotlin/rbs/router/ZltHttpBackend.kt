@@ -25,6 +25,7 @@ class ZltHttpBackend(
     private var lastKeys: Set<String> = emptySet()
     private var lastModel: String? = null
     private var lastFirmware: String? = null
+    private var tzLockCache: Map<String, String>? = null
 
     override val capabilities: RouterCapabilities
         get() = RouterCapabilities(
@@ -121,7 +122,7 @@ class ZltHttpBackend(
         throw IllegalStateException("ZLT web login failed — check username (admin/superadmin) and password")
     }
 
-    private suspend fun fetchStatusMap(): Pair<Map<String, String>, Map<String, String>> {
+    private suspend fun fetchStatusMap(includeSlow: Boolean = true): Pair<Map<String, String>, Map<String, String>> {
         val family = detectEndpoint()
         var map = queryCmd(family, ZltHttpCodec.STATUS_KEYS.joinToString(","))
         val notLoggedIn = map["loginfo"]?.let { !it.equals("ok", ignoreCase = true) } ?: false
@@ -134,6 +135,7 @@ class ZltHttpBackend(
         map["tz_lock_tds_band"]?.takeIf { it.isNotEmpty() }?.let { lastTdsLock = it }
         lastKeys = map.keys.filter { !map[it].isNullOrEmpty() }.toSet()
 
+        tzLockCache?.let { if (!includeSlow) return map to it }
         val tzLockResp = runCatching {
             val r = http.post(family.setPath, form("isTest" to "false", "goformId" to "TZ_GET_LOCK_BAND"), headers = headers())
             if (r.code == 200) ZltHttpCodec.parseJsonMap(r.body) else emptyMap()
@@ -143,6 +145,7 @@ class ZltHttpBackend(
             val maxBand = tzLockResp.keys.mapNotNull { it.removePrefix("band").toIntOrNull() }.maxOrNull() ?: 41
             tzBandCountBytes = maxOf(8, (maxBand + 7) / 8)
         }
+        tzLockCache = tzLockResp
         return map to tzLockResp
     }
 
@@ -155,7 +158,7 @@ class ZltHttpBackend(
     }
 
     override suspend fun poll(prev: RouterStatus, includeSlow: Boolean): RouterStatus {
-        val (map, tzLock) = fetchStatusMap()
+        val (map, tzLock) = fetchStatusMap(includeSlow)
         val st = ZltHttpCodec.mergeStatus(prev, map, tzLock)
         lastModel = st.model ?: lastModel
         lastFirmware = st.firmware ?: lastFirmware
@@ -183,14 +186,17 @@ class ZltHttpBackend(
                     ),
                 )
             }
-            add(form("isTest" to "false", "goformId" to "LTE_BAND_LOCK", "lte_band_lock" to csvBands))
-            add(form("isTest" to "false", "goformId" to "TZ_SET_LTE_BAND", "tz_lte_band_lock" to csvBands))
-            add(form("isTest" to "false", "goformId" to "SET_LTE_BAND_LOCK", "band_selection" to csvBands))
-            add(form("isTest" to "false", "goformId" to "LTE_BAND_LOCK", "lte_band_lock" to hexMask))
+            if (!hasTzLockBand) {
+                add(form("isTest" to "false", "goformId" to "LTE_BAND_LOCK", "lte_band_lock" to csvBands))
+                add(form("isTest" to "false", "goformId" to "TZ_SET_LTE_BAND", "tz_lte_band_lock" to csvBands))
+                add(form("isTest" to "false", "goformId" to "SET_LTE_BAND_LOCK", "band_selection" to csvBands))
+                add(form("isTest" to "false", "goformId" to "LTE_BAND_LOCK", "lte_band_lock" to hexMask))
+            }
         }
         for (body in payloads) {
             val resp = runCatching { http.post(family.setPath, body, headers = headers()) }.getOrNull() ?: continue
             if (ZltHttpCodec.isSuccessResult(resp.body)) {
+                tzLockCache = null
                 val updated = runCatching { poll(prev, includeSlow = true) }.getOrDefault(prev)
                 return ActionResult(true, "Router accepted the change") to updated
             }

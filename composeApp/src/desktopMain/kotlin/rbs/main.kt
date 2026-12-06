@@ -25,7 +25,16 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberDialogState
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import rbs.at.BandMask
+import rbs.schedule.KeyValueScheduleStore
+import rbs.schedule.ScheduleController
+import rbs.schedule.ScheduleEngine
 import rbs.desktop.BarsPainter
 import rbs.desktop.DesktopPrefs
 import rbs.desktop.FloatingWidgetContent
@@ -52,6 +61,7 @@ private fun tooltip(state: UiState): String {
     return "B${f.band} · RSRP ${s.rsrp} · SINR ${s.sinr?.f1() ?: "--"} · RSRQ ${s.rsrq?.f1() ?: "--"}"
 }
 
+@OptIn(DelicateCoroutinesApi::class)
 fun main(args: Array<String>) {
     val repo = RouterRepository(
         store = DesktopPrefs,
@@ -61,6 +71,26 @@ fun main(args: Array<String>) {
         },
     )
     repo.start()
+    val scheduleStore = KeyValueScheduleStore(DesktopPrefs::getString, DesktopPrefs::putString)
+    val schedules = ScheduleController(
+        store = scheduleStore,
+        describeNext = { ScheduleEngine.describeNext(it, System.currentTimeMillis()) },
+        applyNow = { mask -> ScheduleEngine.apply(DesktopPrefs.load(), mask).message },
+        onChanged = {},
+        now = System::currentTimeMillis,
+        backgroundNote = "Runs while Band Switcher is open or minimized to the tray.",
+    )
+    GlobalScope.launch(Dispatchers.Default) {
+        while (isActive) {
+            runCatching {
+                if (ScheduleEngine.runDue(scheduleStore, DesktopPrefs.load()) != null) {
+                    schedules.reload()
+                    repo.refreshConfig()
+                }
+            }
+            delay(20_000)
+        }
+    }
     val startInWidget = "--widget" in args
     application {
         val state by repo.state.collectAsState()
@@ -115,7 +145,7 @@ fun main(args: Array<String>) {
             icon = icon,
             state = rememberWindowState(width = 1080.dp, height = 880.dp),
         ) {
-            App(repo) {
+            App(repo, schedules) {
                 Section("Windows widget") {
                     ListRow("Floating widget", rule = false, trailing = { Toggle(widgetVisible, setWidget) })
                     Body("Always-on-top mini panel with signal and quick switch. The tray icon has the same presets.", size = 13.sp, color = Palette.Ink3)

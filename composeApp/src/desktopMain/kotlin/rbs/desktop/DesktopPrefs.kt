@@ -42,6 +42,13 @@ object DesktopPrefs : SettingsStore {
         prefs.flush()
     }
 
+    fun getString(key: String): String? = prefs.get(key, null)
+
+    fun putString(key: String, value: String) {
+        prefs.put(key, value)
+        prefs.flush()
+    }
+
     var widgetVisible: Boolean
         get() = prefs.getBoolean("widgetVisible", false)
         set(v) {

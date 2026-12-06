@@ -8,6 +8,8 @@ enum class ConnectionMode(val label: String, val isBeta: Boolean = false) {
     HUAWEI_ADB("Huawei ADB"),
     HUAWEI_HTTP("Huawei Web", isBeta = true),
     ZLT_HTTP("ZLT Web", isBeta = true),
+    HUAWEI_CPE_HTTP("Huawei B2368", isBeta = true),
+    ZTE_HTTP("ZTE Web", isBeta = true),
 }
 
 data class RouterCapabilities(

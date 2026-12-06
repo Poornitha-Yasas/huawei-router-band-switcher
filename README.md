@@ -74,6 +74,9 @@ In practice this covers:
 | **Huawei `B535-836`** | Huawei Web (Beta) | No ADB; uses SCRAM-SHA-256 (`/api/user/challenge_login`) + XML Web API. |
 | **Huawei `E6888` 5G** (`H112`, `H122`, `B818`) | Huawei 5G Web (Beta) | No ADB; SCRAM-SHA-256 auth, 5G NR signal metrics (`nrrsrp`/`nrsinr`/`nrrsrq`), and experimental NR/LTE band locking. |
 | **Huawei `B310` / `B311` / `B312` / `B315` / `B525` / `B535` / `B612` / `B618`** | Huawei ADB or Web (Beta) | Supports both ADB-enabled modded firmware and stock HiLink Web HTTP (`password_type=4` & SCRAM). |
+| **ZTE pocket / dongle** (`MF920`, `MF910`, `MF971`, `MF79`, `MF833`, `MU5001`) and ZTE-based 4G UFI sticks | ZTE Web (Beta, untested) | Uses `/goform/` with Referer and an `AD` token on every settings request. Login is Base64, SHA256(Base64) or SHA256 with the `LD` token, depending on firmware. Band lock uses `BAND_SELECT` (`lte_band_mask`), falling back to `SET_LTE_BAND_LOCK`. Mode uses `SET_BEARER_PREFERENCE`. Several wrong passwords can lock the login for a few minutes. |
+| **Huawei pocket Wi-Fi** (`E5576`, `E5577`, `E5783`, `E5785`, `E5787`, `E5788`) | Huawei Web (Beta) | Same HiLink API as the home routers. Some pocket firmware ignores `LTEBand`, in which case the lock is accepted but has no effect. |
+| **Huawei `B2368-22` / `B2368-66`** (two-part outdoor eCPE), **`B2338`** | Huawei B2368 (Beta, untested) | Older non-HiLink web UI over HTTPS (`192.168.1.1:443`). Logs in with RSA + one-time password on `/cgi-bin/sysconf.cgi` and reads signal from `status_modem_status.asp`. The band-lock call is a best guess because no public documentation exists. Please send **Copy diagnostics** output so it can be confirmed. |
 | **Tozed / ZLT `S10`** (Dialog `p21k`), **`S10G`**, **`S12`**, **`S12 Pro`**, **`S50`** | ZLT Web (Beta) | No ADB; uses `POST /goform/goform_get_cmd_process` / `/reqproc/`, `CSRFToken` + MD5/Base64 login, and `TZ_GET_LOCK_BAND` / `TZ_SET_LOCK_BAND`. Some ISP builds require `tech`/`superadmin` login. |
 
 If you have run it on a model that works (or want to report a firmware variant), open an issue with the model, firmware version, and Setup **Copy diagnostics** output so it can be listed or added here.
@@ -85,6 +88,8 @@ If you have run it on a model that works (or want to report a firmware variant),
 - Phone or PC on the same trusted private network as the router. The app rejects public and loopback addresses. There is no remote access, no port forwarding and no cloud. Because router ADB is unauthenticated, keep it disabled when not needed and never expose management ports beyond your private LAN.
 
 Note: non-ADB web backends (**Huawei Web**, **E6888 5G**, **ZLT Web**) and non-`busybox-armv7l` ADB fallbacks are marked **Beta**. ZTE-branded web APIs or Teltonika/TP-Link routers without Huawei/Tozed protocols are not supported yet.
+
+**Band schedule:** the Schedule tab switches bands automatically: daily at set times (optionally only on chosen weekdays), once at a date and time, or rotating through band sets every N minutes. On Android it runs in the background through exact alarms plus WorkManager, even when the app is closed, and survives a reboot. On Windows it runs while the app is open or in the tray.
 
 ## Install
 

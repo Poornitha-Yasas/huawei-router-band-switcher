@@ -1,0 +1,56 @@
+package rbs.router
+
+import rbs.at.BandMask
+import rbs.model.NetMode
+
+object ZteHttpCodec {
+    const val GET = "/goform/goform_get_cmd_process"
+    const val SET = "/goform/goform_set_cmd_process"
+    val PROBE_KEYS = listOf("wa_inner_version", "cr_version", "tz_change_theme", "tz_real_version")
+    val STATUS_KEYS = listOf(
+        "lte_rsrp", "lte_rsrq", "lte_snr", "lte_rssi", "lte_pci", "wan_active_band", "network_type",
+        "network_provider", "signalbar", "rssi", "cell_id", "lte_ca_pcell_band", "net_select",
+        "Z5g_rsrp", "Z5g_SINR", "nr5g_action_band", "wa_inner_version", "hardware_version", "loginfo",
+    )
+    val DEFAULT_BANDS: ULong = BandMask.mask(listOf(1, 3, 5, 7, 8, 20, 28, 38, 40, 41))
+
+    fun isZte(map: Map<String, String>): Boolean =
+        !map["wa_inner_version"].isNullOrBlank() && map["tz_change_theme"].isNullOrBlank() && map["tz_real_version"].isNullOrBlank()
+
+    fun ad(waInnerVersion: String, crVersion: String, rd: String, md5: (String) -> String): String = md5(md5(waInnerVersion + crVersion) + rd)
+
+    fun passwordSha256Ld(password: String, ld: String, sha256: (String) -> String): String = sha256(sha256(password).uppercase() + ld).uppercase()
+
+    fun passwordSha256Base64(password: String, sha256: (String) -> String): String = sha256(base64(password)).uppercase()
+
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun base64(s: String): String = kotlin.io.encoding.Base64.Default.encode(s.encodeToByteArray())
+
+    fun isOk(raw: String): Boolean {
+        val r = ZltHttpCodec.parseJsonMap(raw)["result"]?.trim()?.lowercase() ?: return false
+        return r == "0" || r == "success" || r == "4" || r == "ok"
+    }
+
+    fun lteBandMaskParam(mask: ULong, supported: ULong): String {
+        val m = if (BandMask.isAll(mask, supported)) (if (supported != 0uL) supported else DEFAULT_BANDS) else mask
+        return "0x" + m.toString(16).uppercase()
+    }
+
+    fun bearer(mode: NetMode): String = ZltHttpCodec.toBearerPreference(mode)
+
+    fun mergeStatus(prev: RouterStatus, map: Map<String, String>, lockMask: ULong?): RouterStatus {
+        val m = map.toMutableMap()
+        val band = map["wan_active_band"]?.let { Regex("[0-9]+").find(it)?.value }
+            ?: map["lte_ca_pcell_band"]?.takeIf { it.isNotBlank() }
+        band?.let { m["lte_band"] = it }
+        map["net_select"]?.let { m["bearer_preference"] = it }
+        val st = ZltHttpCodec.mergeStatus(prev, m)
+        val sup = prev.supported?.lteMask?.takeIf { it != ZltHttpCodec.DEFAULT_BANDS } ?: DEFAULT_BANDS
+        return st.copy(
+            supported = st.supported?.copy(lteMask = sup),
+            cfg = st.cfg?.copy(band = BandMask.hex(sup), lteMask = lockMask ?: prev.cfg?.lteMask ?: BandMask.ALL),
+            model = map["hardware_version"]?.takeIf { it.isNotBlank() } ?: prev.model ?: "ZTE",
+            firmware = map["wa_inner_version"]?.takeIf { it.isNotBlank() } ?: prev.firmware,
+        )
+    }
+}

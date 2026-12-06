@@ -78,6 +78,8 @@ object RouterOps {
         ConnectionMode.HUAWEI_ADB -> AtCommands.setLteBands(mask)
         ConnectionMode.HUAWEI_HTTP -> "POST /api/net/net-mode (NetworkMode=03, LTEBand=${BandMask.hex(mask)})"
         ConnectionMode.ZLT_HTTP -> "POST /goform/goform_set_cmd_process (LTE bands ${ZltHttpCodec.formatBandList(mask, ZltHttpCodec.DEFAULT_BANDS)})"
+        ConnectionMode.ZTE_HTTP -> "POST /goform/goform_set_cmd_process (BAND_SELECT lte_band_mask=${ZteHttpCodec.lteBandMaskParam(mask, ZteHttpCodec.DEFAULT_BANDS)})"
+        ConnectionMode.HUAWEI_CPE_HTTP -> "POST /cgi-bin/sysconf.cgi (LTE bands ${BandMask.bands(mask).joinToString("+") { "B$it" }}, Beta)"
         ConnectionMode.AUTO -> "Apply LTE band lock 0x${BandMask.hex(mask)}"
     }
 
@@ -85,11 +87,13 @@ object RouterOps {
         ConnectionMode.HUAWEI_ADB -> AtCommands.setMode(netMode)
         ConnectionMode.HUAWEI_HTTP -> "POST /api/net/net-mode (NetworkMode=${netMode.code})"
         ConnectionMode.ZLT_HTTP -> "POST /goform/goform_set_cmd_process (BearerPreference=${ZltHttpCodec.toBearerPreference(netMode)})"
+        ConnectionMode.ZTE_HTTP -> "POST /goform/goform_set_cmd_process (SET_BEARER_PREFERENCE ${ZteHttpCodec.bearer(netMode)})"
+        ConnectionMode.HUAWEI_CPE_HTTP -> "Not supported on Huawei eCPE Web"
         ConnectionMode.AUTO -> "Set network mode: ${netMode.label}"
     }
 
     fun previewScan(mode: ConnectionMode): String = when (mode) {
         ConnectionMode.HUAWEI_ADB, ConnectionMode.AUTO -> AtCommands.SCAN
-        ConnectionMode.HUAWEI_HTTP, ConnectionMode.ZLT_HTTP -> "Not supported over Web HTTP"
+        ConnectionMode.HUAWEI_HTTP, ConnectionMode.ZLT_HTTP, ConnectionMode.HUAWEI_CPE_HTTP, ConnectionMode.ZTE_HTTP -> "Not supported over Web HTTP"
     }
 }

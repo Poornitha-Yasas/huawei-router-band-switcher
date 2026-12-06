@@ -7,6 +7,24 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.security.cert.X509Certificate
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+internal object LanTls {
+    val socketFactory: SSLSocketFactory by lazy {
+        val trustAll = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trustAll), null) }.socketFactory
+    }
+}
 
 data class HttpResponse(
     val code: Int,
@@ -22,6 +40,7 @@ class LanHttpClient(
     private val port: Int,
     private val connectTimeoutMs: Int = 2_500,
     private val readTimeoutMs: Int = 10_000,
+    private val scheme: String = "http",
 ) {
     private val cookies = LinkedHashMap<String, String>()
 
@@ -56,14 +75,18 @@ class LanHttpClient(
         val cleanHost = resolved.hostAddress ?: host.trim()
         val authority = if (':' in cleanHost) "[$cleanHost]" else cleanHost
         val normalizedPath = if (path.startsWith("/")) path else "/$path"
-        val url = URI("http://$authority:$port$normalizedPath").toURL()
+        val url = URI("$scheme://$authority:$port$normalizedPath").toURL()
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             useCaches = false
-            setRequestProperty("Host", if (port == 80) host.trim() else "${host.trim()}:$port")
+            if (this is HttpsURLConnection) {
+                sslSocketFactory = LanTls.socketFactory
+                hostnameVerifier = HostnameVerifier { _, _ -> true }
+            }
+            setRequestProperty("Host", if (port == 80 || port == 443) host.trim() else "${host.trim()}:$port")
             setRequestProperty("Accept", "*/*")
             synchronized(cookies) {
                 if (cookies.isNotEmpty()) {
