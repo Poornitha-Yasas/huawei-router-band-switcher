@@ -49,6 +49,14 @@ class ScheduleEngineTest {
         assertNull(ScheduleCodec.parseTime("25:00"))
     }
 
+    @Test fun pickerDateConversionRoundTrips() {
+        for (d in listOf("1970-01-01", "2000-02-29", "2026-12-07", "2099-12-31")) {
+            val ms = ScheduleCodec.dateToUtcMillis(d)!!
+            assertEquals(java.time.LocalDate.parse(d).toEpochDay() * 86_400_000L, ms)
+            assertEquals(d, ScheduleCodec.utcMillisToDate(ms))
+        }
+    }
+
     @Test fun runDueMarksOnceDoneAndDisables() = runBlocking {
         var saved = ScheduleState(listOf(ScheduleRule(1, kind = ScheduleKind.ONCE, onceDate = "2026-12-07", minuteOfDay = 600, masks = listOf(b3), created = at("2026-12-07T09:00"))))
         val store = object : ScheduleStore {

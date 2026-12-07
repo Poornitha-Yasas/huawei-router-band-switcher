@@ -141,6 +141,8 @@ private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleR
     var time by remember { mutableStateOf(ScheduleCodec.formatTime(initial.minuteOfDay)) }
     var days by remember { mutableStateOf(initial.days) }
     var date by remember { mutableStateOf(initial.onceDate) }
+    var pickTime by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(false) }
     var interval by remember { mutableStateOf(initial.intervalMin.toString()) }
     var masks by remember { mutableStateOf(initial.masks) }
     val sup = state.supportedMask
@@ -158,6 +160,19 @@ private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleR
     val valid = timeErr == null && dateErr == null && ivErr == null && bandsErr == null
 
     val options = (state.settings.presets + initial.masks).distinct()
+
+    if (pickTime) {
+        TimePickerDialog(minute ?: initial.minuteOfDay, {
+            time = ScheduleCodec.formatTime(it)
+            pickTime = false
+        }, { pickTime = false })
+    }
+    if (pickDate) {
+        DatePickerDialog(date, {
+            date = it
+            pickDate = false
+        }, { pickDate = false })
+    }
 
     Screen(
         bottom = {
@@ -199,7 +214,7 @@ private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleR
         Section("When") {
             when (kind) {
                 ScheduleKind.DAILY -> {
-                    Field("Time", time, { time = it.take(5) }, Modifier.fillMaxWidth(), KeyboardType.Number, note = "24 h", error = timeErr)
+                    PickerField("Time", time, { pickTime = true }, Modifier.fillMaxWidth(), error = timeErr)
                     Eyebrow("Days (none = every day)")
                     ChoiceRow(
                         (0..6).toList(), { ScheduleCodec.DAY_LABELS[it] }, { (days shr it) and 1 == 1 },
@@ -208,8 +223,8 @@ private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleR
                     ChoiceRow(listOf("Every day" to 0, "Mon–Fri" to 0x1F, "Weekend" to 0x60), { it.first }, { days == it.second }, { days = it.second })
                 }
                 ScheduleKind.ONCE -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field("Date", date, { date = it.take(10) }, Modifier.weight(1.4f), error = dateErr)
-                    Field("Time", time, { time = it.take(5) }, Modifier.weight(1f), KeyboardType.Number, error = timeErr)
+                    PickerField("Date", date, { pickDate = true }, Modifier.weight(1.4f), error = dateErr)
+                    PickerField("Time", time, { pickTime = true }, Modifier.weight(1f), error = timeErr)
                 }
                 ScheduleKind.ROTATE -> {
                     Field("Every", interval, { interval = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), KeyboardType.Number, note = "minutes", error = ivErr)
