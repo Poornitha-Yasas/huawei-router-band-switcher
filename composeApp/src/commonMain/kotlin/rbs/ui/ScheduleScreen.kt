@@ -1,10 +1,12 @@
 package rbs.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,8 +20,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import rbs.router.RouterOps
 import rbs.router.UiState
+import rbs.schedule.BandStep
 import rbs.schedule.ScheduleCodec
 import rbs.schedule.ScheduleController
 import rbs.schedule.ScheduleKind
@@ -56,7 +58,7 @@ fun ScheduleScreen(state: UiState, schedules: ScheduleController?) {
         bottom = {
             PrimaryButton(
                 "Add schedule",
-                { editing = ScheduleRule(id = schedules.newId(), masks = state.settings.presets.take(1)) },
+                { editing = ScheduleRule(id = schedules.newId(), steps = listOf(BandStep(lte = state.settings.presets.firstOrNull()))) },
                 Modifier.weight(1f),
             )
         },
@@ -70,23 +72,20 @@ fun ScheduleScreen(state: UiState, schedules: ScheduleController?) {
             },
             24.sp,
         )
-        sched.lastStatus?.let { Body(it, Modifier.padding(top = 6.dp), size = 12.sp, color = Palette.Ink2, maxLines = 3) }
 
         Section("Rules", trailing = "${sched.rules.size}") {
             if (sched.rules.isEmpty()) {
-                Body("Switch bands automatically: at set times each day, once at a date and time, or rotating through band sets on an interval.", size = 13.sp, color = Palette.Ink3)
+                Body("Switch bands automatically: at set times or during a time window each day, once at a date and time, or rotating through band sets on an interval.", size = 13.sp, color = Palette.Ink3)
             }
             sched.rules.forEach { r ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Display(r.name.ifBlank { summary(r) }, 16.sp)
+                            if (r.name.isNotBlank()) Num(summary(r), 12.sp, color = Palette.Ink2)
                             Num(
-                                listOfNotNull(
-                                    r.name.takeIf { it.isNotBlank() }?.let { summary(r) },
-                                    r.masks.joinToString(if (r.kind == ScheduleKind.ROTATE) " → " else ", ") { RouterOps.presetLabel(it, sup) }.ifEmpty { "no bands" },
-                                ).joinToString(" · "),
-                                12.sp, color = Palette.Ink2, maxLines = 2,
+                                r.steps.joinToString(if (r.kind == ScheduleKind.ROTATE) " → " else ", ") { it.label(sup) }.ifEmpty { "no bands" },
+                                12.sp, color = Palette.Ink2, maxLines = 3,
                             )
                             Eyebrow(schedules.nextLabel(r), color = if (r.enabled) Palette.Accent else Palette.Ink3, size = 11.sp)
                         }
@@ -104,7 +103,7 @@ fun ScheduleScreen(state: UiState, schedules: ScheduleController?) {
                                 }
                             },
                             Modifier.weight(1f),
-                            enabled = running == null && r.masks.isNotEmpty(),
+                            enabled = running == null && r.steps.isNotEmpty(),
                             compact = true,
                         )
                         QuietButton("Delete", { schedules.delete(r.id) }, Modifier.weight(1f), compact = true)
@@ -113,24 +112,46 @@ fun ScheduleScreen(state: UiState, schedules: ScheduleController?) {
                 }
             }
         }
+
+        Section("Recent runs", trailing = sched.history.size.takeIf { it > 0 }?.toString()) {
+            if (sched.history.isEmpty()) {
+                Body("Nothing has run yet.", size = 13.sp, color = Palette.Ink3)
+            }
+            sched.history.forEach { e ->
+                Row(verticalAlignment = Alignment.Top) {
+                    StatusDot(if (e.ok) Status.LIVE else Status.ALERT)
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        Row {
+                            Eyebrow(e.rule, Modifier.weight(1f), color = Palette.Ink)
+                            Num(schedules.formatStamp(e.at), 11.sp, color = Palette.Ink3)
+                        }
+                        Body(e.message, size = 12.sp, color = if (e.ok) Palette.Ink2 else Palette.Alert, maxLines = 2)
+                    }
+                }
+            }
+        }
+
         Section("How it runs") {
             Body(schedules.backgroundNote, size = 13.sp, color = Palette.Ink3)
-            Body("Scheduled switches skip the confirmation prompt. If several rules are due at the same moment, the later one wins.", size = 13.sp, color = Palette.Ink3)
+            Body("Scheduled switches skip the confirmation prompt. A time window switches back to whatever lock was active when it started.", size = 13.sp, color = Palette.Ink3)
         }
     }
+}
+
+private fun days(d: Int): String = when (d) {
+    0, 0x7F -> "every day"
+    0x1F -> "Mon–Fri"
+    0x60 -> "weekends"
+    else -> ScheduleCodec.DAY_LABELS.filterIndexed { i, _ -> (d shr i) and 1 == 1 }.joinToString(" ")
 }
 
 private fun summary(r: ScheduleRule): String {
     val t = ScheduleCodec.formatTime(r.minuteOfDay)
     return when (r.kind) {
-        ScheduleKind.DAILY -> "$t · " + when (r.days) {
-            0, 0x7F -> "every day"
-            0x1F -> "Mon–Fri"
-            0x60 -> "weekends"
-            else -> ScheduleCodec.DAY_LABELS.filterIndexed { i, _ -> (r.days shr i) and 1 == 1 }.joinToString(" ")
-        }
+        ScheduleKind.DAILY ->
+            if (r.isWindow) "$t–${ScheduleCodec.formatTime(r.endMinute!!)} · ${days(r.days)}" else "$t · ${days(r.days)}"
         ScheduleKind.ONCE -> "${r.onceDate} $t"
-        ScheduleKind.ROTATE -> "Every ${r.intervalMin} min"
+        ScheduleKind.ROTATE -> "Every ${r.intervalMin} min · ${r.steps.size} sets"
     }
 }
 
@@ -138,41 +159,31 @@ private fun summary(r: ScheduleRule): String {
 private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleRule) -> Unit, onCancel: () -> Unit) {
     var name by remember { mutableStateOf(initial.name) }
     var kind by remember { mutableStateOf(initial.kind) }
-    var time by remember { mutableStateOf(ScheduleCodec.formatTime(initial.minuteOfDay)) }
+    var minute by remember { mutableStateOf(initial.minuteOfDay) }
+    var endMinute by remember { mutableStateOf(initial.endMinute) }
     var days by remember { mutableStateOf(initial.days) }
     var date by remember { mutableStateOf(initial.onceDate) }
-    var pickTime by remember { mutableStateOf(false) }
-    var pickDate by remember { mutableStateOf(false) }
     var interval by remember { mutableStateOf(initial.intervalMin.toString()) }
-    var masks by remember { mutableStateOf(initial.masks) }
-    val sup = state.supportedMask
+    var steps by remember { mutableStateOf(initial.steps.ifEmpty { listOf(BandStep()) }) }
+    var pickTime by remember { mutableStateOf(false) }
+    var pickEnd by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(false) }
 
-    val minute = ScheduleCodec.parseTime(time)
     val iv = interval.toIntOrNull()
-    val timeErr = if (kind != ScheduleKind.ROTATE && minute == null) "Use HH:MM, 24-hour" else null
-    val dateErr = if (kind == ScheduleKind.ONCE && !ScheduleCodec.isDate(date)) "Use YYYY-MM-DD" else null
+    val dateErr = if (kind == ScheduleKind.ONCE && !ScheduleCodec.isDate(date)) "Pick a date" else null
     val ivErr = if (kind == ScheduleKind.ROTATE && (iv == null || iv < ScheduleCodec.MIN_INTERVAL)) "At least ${ScheduleCodec.MIN_INTERVAL} min" else null
-    val bandsErr = when {
-        masks.isEmpty() -> "Pick at least one band set"
-        kind == ScheduleKind.ROTATE && masks.size < 2 -> "Rotation needs two or more sets"
+    val endErr = if (kind == ScheduleKind.DAILY && endMinute == minute) "End must differ from start" else null
+    val active = if (kind == ScheduleKind.ROTATE) steps else steps.take(1)
+    val stepsErr = when {
+        active.any { it.isEmpty || it.lte == 0uL } -> "Every set needs bands or a mode"
+        kind == ScheduleKind.ROTATE && active.size < 2 -> "Rotation needs two or more sets"
         else -> null
     }
-    val valid = timeErr == null && dateErr == null && ivErr == null && bandsErr == null
+    val valid = dateErr == null && ivErr == null && endErr == null && stepsErr == null
 
-    val options = (state.settings.presets + initial.masks).distinct()
-
-    if (pickTime) {
-        TimePickerDialog(minute ?: initial.minuteOfDay, {
-            time = ScheduleCodec.formatTime(it)
-            pickTime = false
-        }, { pickTime = false })
-    }
-    if (pickDate) {
-        DatePickerDialog(date, {
-            date = it
-            pickDate = false
-        }, { pickDate = false })
-    }
+    if (pickTime) TimePickerDialog(minute, { minute = it; pickTime = false }, { pickTime = false })
+    if (pickEnd) TimePickerDialog(endMinute ?: ((minute + 60) % 1440), { endMinute = it; pickEnd = false }, { pickEnd = false })
+    if (pickDate) DatePickerDialog(date, { date = it; pickDate = false }, { pickDate = false })
 
     Screen(
         bottom = {
@@ -184,15 +195,18 @@ private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleR
                         initial.copy(
                             name = name.trim(),
                             kind = kind,
-                            minuteOfDay = minute ?: initial.minuteOfDay,
+                            minuteOfDay = minute,
+                            endMinute = if (kind == ScheduleKind.DAILY) endMinute else null,
                             days = days,
                             onceDate = date.trim(),
                             intervalMin = iv ?: initial.intervalMin,
-                            masks = if (kind == ScheduleKind.ROTATE) masks else masks.take(1),
+                            steps = active,
                             enabled = true,
                             rotateIndex = 0,
                             lastRun = 0L,
                             created = 0L,
+                            inWindow = false,
+                            revert = null,
                         ),
                     )
                 },
@@ -205,57 +219,59 @@ private fun RuleEditor(state: UiState, initial: ScheduleRule, onSave: (ScheduleR
         Field("Name", name, { name = it.take(40) }, Modifier.fillMaxWidth(), note = "optional")
 
         Section("Type") {
-            ChoiceRow(ScheduleKind.entries, { it.label }, { kind == it }, {
-                kind = it
-                if (it != ScheduleKind.ROTATE) masks = masks.take(1)
-            })
+            ChoiceRow(ScheduleKind.entries, { it.label }, { kind == it }, { kind = it })
         }
 
         Section("When") {
             when (kind) {
                 ScheduleKind.DAILY -> {
-                    PickerField("Time", time, { pickTime = true }, Modifier.fillMaxWidth(), error = timeErr)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PickerField("At", ScheduleCodec.formatTime(minute), { pickTime = true }, Modifier.weight(1f))
+                        PickerField("Until (optional)", endMinute?.let { ScheduleCodec.formatTime(it) }.orEmpty(), { pickEnd = true }, Modifier.weight(1f), error = endErr)
+                    }
+                    if (endMinute != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Body("Switches back to the previous lock at the end time.", Modifier.weight(1f), size = 12.sp, color = Palette.Ink3)
+                            TextAction("No end", { endMinute = null })
+                        }
+                    }
                     Eyebrow("Days (none = every day)")
-                    ChoiceRow(
-                        (0..6).toList(), { ScheduleCodec.DAY_LABELS[it] }, { (days shr it) and 1 == 1 },
-                        { days = days xor (1 shl it) }, minWidth = 40.dp,
-                    )
+                    ChoiceRow((0..6).toList(), { ScheduleCodec.DAY_LABELS[it] }, { (days shr it) and 1 == 1 }, { days = days xor (1 shl it) }, minWidth = 40.dp)
                     ChoiceRow(listOf("Every day" to 0, "Mon–Fri" to 0x1F, "Weekend" to 0x60), { it.first }, { days == it.second }, { days = it.second })
                 }
                 ScheduleKind.ONCE -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PickerField("Date", date, { pickDate = true }, Modifier.weight(1.4f), error = dateErr)
-                    PickerField("Time", time, { pickTime = true }, Modifier.weight(1f), error = timeErr)
+                    PickerField("Time", ScheduleCodec.formatTime(minute), { pickTime = true }, Modifier.weight(1f))
                 }
                 ScheduleKind.ROTATE -> {
                     Field("Every", interval, { interval = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), KeyboardType.Number, note = "minutes", error = ivErr)
-                    Body("Starts with the first set as soon as you save, then moves to the next set each interval.", size = 12.sp, color = Palette.Ink3)
+                    Body("Starts with set 1 as soon as you save, then moves to the next set each interval.", size = 12.sp, color = Palette.Ink3)
                 }
             }
         }
 
-        Section(if (kind == ScheduleKind.ROTATE) "Band sets, in order" else "Switch to", trailing = bandsErr) {
-            if (options.isEmpty()) {
-                Body("Save band presets on the Bands tab first; they appear here.", size = 13.sp, color = Palette.Ink3)
-            } else {
-                ChoiceRow(
-                    options,
-                    { m ->
-                        val label = RouterOps.presetLabel(m, sup)
-                        val pos = masks.indexOf(m)
-                        if (kind == ScheduleKind.ROTATE && pos >= 0) "${pos + 1}. $label" else label
-                    },
-                    { it in masks },
-                    { m ->
-                        masks = when {
-                            kind != ScheduleKind.ROTATE -> listOf(m)
-                            m in masks -> masks - m
-                            else -> masks + m
+        if (kind == ScheduleKind.ROTATE) {
+            Section("Band sets, in order", trailing = stepsErr) {
+                steps.forEachIndexed { i, st ->
+                    Column(
+                        Modifier.fillMaxWidth().border(1.dp, Palette.Hairline, RoundedCornerShape(6.dp)).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Display("Set ${i + 1}", 15.sp, Modifier.weight(1f))
+                            TextAction("Up", { steps = steps.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) } }, enabled = i > 0)
+                            TextAction("Down", { steps = steps.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) } }, enabled = i < steps.size - 1)
+                            TextAction("Remove", { steps = steps.filterIndexed { j, _ -> j != i } }, enabled = steps.size > 1)
                         }
-                    },
-                    minWidth = 64.dp,
-                )
+                        BandStepEditor(state, st, { n -> steps = steps.mapIndexed { j, s -> if (j == i) n else s } })
+                    }
+                }
+                QuietButton("Add set", { steps = steps + BandStep() }, Modifier.fillMaxWidth())
             }
-            Body("Add or change presets on the Bands tab.", size = 12.sp, color = Palette.Ink3)
+        } else {
+            Section("Switch to", trailing = stepsErr) {
+                BandStepEditor(state, steps.first(), { n -> steps = listOf(n) + steps.drop(1) })
+            }
         }
     }
 }

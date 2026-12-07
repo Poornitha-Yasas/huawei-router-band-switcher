@@ -40,9 +40,10 @@ object ScheduleAndroid {
         controller ?: ScheduleController(
             store = store(app),
             describeNext = { ScheduleEngine.describeNext(it, System.currentTimeMillis()) },
-            applyNow = { mask -> ScheduleEngine.apply(AndroidSettings(app).load(), mask).message },
+            applyNow = { step -> ScheduleEngine.apply(AndroidSettings(app).load(), step).let { it.ok to it.message } },
             onChanged = { rearm(app) },
             now = System::currentTimeMillis,
+            formatStamp = { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm")) },
             backgroundNote = "Runs in the background while this phone is on the router's network, even when the app is closed. " +
                 if (canExact(app)) "Exact timing is on." else "Android may delay runs by a few minutes; allow Alarms & reminders for exact timing.",
         ).also { controller = it }

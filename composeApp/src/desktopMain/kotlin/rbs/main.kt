@@ -75,9 +75,10 @@ fun main(args: Array<String>) {
     val schedules = ScheduleController(
         store = scheduleStore,
         describeNext = { ScheduleEngine.describeNext(it, System.currentTimeMillis()) },
-        applyNow = { mask -> ScheduleEngine.apply(DesktopPrefs.load(), mask).message },
+        applyNow = { step -> ScheduleEngine.apply(DesktopPrefs.load(), step).let { it.ok to it.message } },
         onChanged = {},
         now = System::currentTimeMillis,
+        formatStamp = { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm")) },
         backgroundNote = "Runs while Band Switcher is open or minimized to the tray.",
     )
     GlobalScope.launch(Dispatchers.Default) {
