@@ -9,11 +9,11 @@ plugins {
 }
 
 // The release workflow passes the tag in as APP_VERSION. A local build can do the same,
-// use -PappVersion=1.2.3, or take the 1.0.0 default. Android wants a monotonic integer,
+// use -PappVersion=1.2.3, or take the 0.0.1 default. Android wants a monotonic integer,
 // so versionCode is derived from the semantic version instead of being hand-edited.
 val appVersion: String = System.getenv("APP_VERSION")?.trim()?.takeIf { it.isNotEmpty() }
     ?: (findProperty("appVersion") as String?)?.trim()?.takeIf { it.isNotEmpty() }
-    ?: "1.0.0"
+    ?: "0.0.1"
 val versionParts = appVersion.substringBefore('-').substringBefore('+').split('.')
 require(versionParts.size == 3 && versionParts.all { it.toIntOrNull() != null }) {
     "appVersion must look like 1.2.3 or 1.2.3-rc.1, got '$appVersion'"
@@ -25,6 +25,12 @@ require(versionMinor in 0..99 && versionPatch in 0..99) {
     "appVersion minor and patch must stay below 100 so versionCode stays unique, got '$appVersion'"
 }
 val appVersionCode = versionMajor * 1_000_000 + versionMinor * 10_000 + versionPatch * 100
+val prereleaseNumber: Int? = appVersion.substringAfter('-', "").substringBefore('+')
+    .takeIf { it.isNotEmpty() }
+    ?.let { Regex("([0-9]+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+    ?.coerceIn(0, 98)
+val windowsBuild = versionPatch * 100 + (prereleaseNumber ?: 99)
+val windowsPackageVersion = "$versionMajor.$versionMinor.$windowsBuild"
 
 // Release signing is optional. CI decodes a keystore and points ANDROID_KEYSTORE_PATH at it;
 // without those variables the release APK is built unsigned instead of failing the build.
@@ -138,8 +144,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             modules("java.instrument", "java.prefs", "jdk.unsupported")
             packageName = "RouterBandSwitcher"
-            // Windows installers only accept x.y.z, so the tag's core version is used.
-            packageVersion = "$versionMajor.$versionMinor.$versionPatch"
+            packageVersion = windowsPackageVersion
             windows {
                 menuGroup = "RouterBandSwitcher"
                 shortcut = true
