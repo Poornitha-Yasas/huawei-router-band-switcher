@@ -21,6 +21,9 @@ import androidx.work.WorkerParameters
 import rbs.AndroidSettings
 import rbs.MainActivity
 import rbs.RepoHolder
+import rbs.router.BackendSession
+import rbs.router.FreshSession
+import rbs.router.RouterBackendFactory
 
 object ScheduleAndroid {
     private const val PREFS = "rbs_schedule"
@@ -32,6 +35,10 @@ object ScheduleAndroid {
         return KeyValueScheduleStore({ prefs.getString(it, null) }, { k, v -> prefs.edit().putString(k, v).apply() })
     }
 
+    fun session(context: Context): BackendSession =
+        RepoHolder.peek()?.takeIf { it.hasOwners() }
+            ?: FreshSession { RouterBackendFactory.create(AndroidSettings(context.applicationContext).load()) }
+
     @Volatile
     private var controller: ScheduleController? = null
 
@@ -40,7 +47,7 @@ object ScheduleAndroid {
         controller ?: ScheduleController(
             store = store(app),
             describeNext = { ScheduleEngine.describeNext(it, System.currentTimeMillis()) },
-            applyNow = { step -> ScheduleEngine.apply(AndroidSettings(app).load(), step).let { it.ok to it.message } },
+            applyNow = { step -> ScheduleEngine.apply(session(app), step).let { it.ok to it.message } },
             onChanged = { rearm(app) },
             now = System::currentTimeMillis,
             formatStamp = { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm")) },
@@ -112,7 +119,7 @@ class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         try {
-            val status = ScheduleEngine.runDue(ScheduleAndroid.store(ctx), AndroidSettings(ctx).load())
+            val status = ScheduleEngine.runDue(ScheduleAndroid.store(ctx), AndroidSettings(ctx).load(), session = ScheduleAndroid.session(ctx))
             if (status != null) {
                 ScheduleAndroid.notify(ctx, status)
                 RepoHolder.peek()?.refreshConfig()

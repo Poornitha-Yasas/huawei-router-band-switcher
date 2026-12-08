@@ -68,7 +68,25 @@ object WidgetRenderer {
         drawPath(path, fill(color))
     }
 
+    private var lastKey: Any? = null
+    private var lastBitmap: Bitmap? = null
+
     fun render(context: Context, d: WidgetData, presets: List<ULong>, wDp: Float, hDp: Float, density: Float): Bitmap {
+        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val theme = AndroidSettings(context).load().theme
+        val key = listOf(d, presets, wDp, hDp, density, night, theme, System.currentTimeMillis() - d.updatedAt < 10_000L)
+        synchronized(this) {
+            lastBitmap?.takeIf { key == lastKey }?.let { return it }
+        }
+        val bmp = draw(context, d, presets, wDp, hDp, density, night, theme)
+        synchronized(this) {
+            lastKey = key
+            lastBitmap = bmp
+        }
+        return bmp
+    }
+
+    private fun draw(context: Context, d: WidgetData, presets: List<ULong>, wDp: Float, hDp: Float, density: Float, night: Boolean, theme: rbs.router.ThemeMode): Bitmap {
         val w = wDp.coerceAtLeast(120f)
         val h = hDp.coerceAtLeast(100f)
         val s = min(density, sqrt(MAX_PIXELS / (w * h)))
@@ -76,8 +94,7 @@ object WidgetRenderer {
         val cv = Canvas(bmp)
         cv.scale(s, s)
         val f = fonts(context)
-        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val c = Palette.of(AndroidSettings(context).load().theme, night)
+        val c = Palette.of(theme, night)
 
         cv.drawRoundRect(RectF(0f, 0f, w, h), 14f, 14f, fill(c.Paper))
 
@@ -107,7 +124,7 @@ object WidgetRenderer {
         cv.drawText(rsrpText, PAD - 1f, y + 30f, big)
         val bx = PAD + big.measureText(rsrpText) + 8f
         cv.drawText("dBm", bx, y + 16f, paint(f.mono, 9f, c.Ink3))
-        cv.drawText(d.rsrp?.let { Quality.rsrp(it).label } ?: "--", bx, y + 29f, paint(f.body, 11f, c.Ink))
+        cv.drawText(Quality.overall(d.rsrp?.let { rbs.model.Signal("LTE", rsrp = it, sinr = d.sinr) })?.level?.label ?: "--", bx, y + 29f, paint(f.body, 11f, c.Ink))
         y += 38f
 
         val frac = d.rsrp?.let(Quality::rsrpFraction) ?: 0f

@@ -42,6 +42,15 @@
                 android:value="Live LTE signal readout for the home-screen widget, read from the user's own router over LAN" />
         </service>
 
+        <service
+            android:name="rbs.widget.GuardService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Watches the user's own router over LAN and switches it to a backup cell tower when the current one fails" />
+        </service>
+
         <receiver
             android:name="rbs.widget.BootReceiver"
             android:exported="false">

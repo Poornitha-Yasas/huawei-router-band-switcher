@@ -2,6 +2,8 @@ package rbs.schedule
 
 import kotlinx.coroutines.CancellationException
 import rbs.model.NetMode
+import rbs.router.BackendSession
+import rbs.router.FreshSession
 import rbs.router.RouterBackend
 import rbs.router.RouterBackendFactory
 import rbs.router.RouterOps
@@ -75,8 +77,10 @@ object ScheduleEngine {
         settings: Settings,
         now: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
+        session: BackendSession? = null,
         backendFactory: (Settings) -> RouterBackend = RouterBackendFactory::create,
     ): String? {
+        val sess = session ?: FreshSession { backendFactory(settings) }
         val due = store.load().rules
             .mapNotNull { r -> pending(r, zone)?.takeIf { it <= now + SLACK_MS }?.let { r to it } }
             .sortedBy { it.second }
@@ -85,7 +89,7 @@ object ScheduleEngine {
         var status: String? = null
         for ((rule, scheduledAt) in due) {
             val title = rule.name.ifBlank { rule.kind.label }
-            val (updated, entry) = runOne(rule, scheduledAt, title, settings, now, zone, backendFactory)
+            val (updated, entry) = runOne(rule, scheduledAt, title, now, zone, sess)
             val fresh = store.load()
             store.save(
                 fresh.copy(
@@ -102,14 +106,13 @@ object ScheduleEngine {
         rule: ScheduleRule,
         scheduledAt: Long,
         title: String,
-        settings: Settings,
         now: Long,
         zone: ZoneId,
-        backendFactory: (Settings) -> RouterBackend,
+        session: BackendSession,
     ): Pair<ScheduleRule, HistoryEntry> {
         if (rule.isWindow && rule.inWindow) {
             val back = rule.revert
-            val out = if (back == null) ApplyOutcome(true, "Nothing to switch back to", null) else apply(settings, back, backendFactory)
+            val out = if (back == null) ApplyOutcome(true, "Nothing to switch back to", null) else apply(session, back)
             val r = rule.copy(lastRun = now, inWindow = false, revert = null)
             return r to HistoryEntry(now, "$title (end)", back?.label() ?: "--", out.ok, out.message)
         }
@@ -119,11 +122,11 @@ object ScheduleEngine {
             if (end != null && end <= now) {
                 return rule.copy(lastRun = now) to HistoryEntry(now, title, step.label(), false, "Missed window, skipped")
             }
-            val out = apply(settings, step, backendFactory)
+            val out = apply(session, step)
             val r = rule.copy(lastRun = now, inWindow = out.ok, revert = if (out.ok) out.before else null)
             return r to HistoryEntry(now, "$title (start)", step.label(), out.ok, out.message)
         }
-        val out = apply(settings, step, backendFactory)
+        val out = apply(session, step)
         val r = rule.copy(
             lastRun = now,
             rotateIndex = if (rule.kind == ScheduleKind.ROTATE) rule.rotateIndex + 1 else rule.rotateIndex,
@@ -136,10 +139,19 @@ object ScheduleEngine {
         settings: Settings,
         step: BandStep,
         backendFactory: (Settings) -> RouterBackend = RouterBackendFactory::create,
-    ): ApplyOutcome {
-        var backend: RouterBackend? = null
-        return try {
-            val b = backendFactory(settings).also { backend = it }
+    ): ApplyOutcome = apply(FreshSession { backendFactory(settings) }, step)
+
+    suspend fun apply(session: BackendSession, step: BandStep): ApplyOutcome =
+        try {
+            session.use { b -> applyWith(b, step) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            ApplyOutcome(false, e.message ?: e::class.simpleName ?: "Failed", null)
+        }
+
+    private suspend fun applyWith(b: RouterBackend, step: BandStep): ApplyOutcome {
+        run {
             var st = b.readOnce(RouterStatus())
             val cfg = st.cfg
             val sup = st.supported?.lteMask ?: 0uL
@@ -182,13 +194,7 @@ object ScheduleEngine {
                     }
                 }
             }
-            ApplyOutcome(ok, parts.joinToString(", ").ifEmpty { "Nothing to change" }, before)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            ApplyOutcome(false, e.message ?: e::class.simpleName ?: "Failed", null)
-        } finally {
-            runCatching { backend?.close() }
+            return ApplyOutcome(ok, parts.joinToString(", ").ifEmpty { "Nothing to change" }, before)
         }
     }
 }

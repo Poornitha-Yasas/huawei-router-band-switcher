@@ -1,6 +1,8 @@
 package rbs.router
 
+import rbs.model.CellTarget
 import rbs.model.NetMode
+import rbs.model.Rat
 import rbs.model.ScanCell
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -18,15 +20,24 @@ class ZteHttpBackend(
     private var loginStyle = "--"
     private val log = ArrayDeque<String>()
 
+    private var cellLockOk: Boolean? = null
+
     override val capabilities: RouterCapabilities
         get() = RouterCapabilities(
             canLockBands = true,
+            canLockNrBands = "nr5g_action_band" in lastKeys,
             canSetMode = true,
             canScanCells = false,
+            canScanNeighbours = "ngbr_cell_info" in lastKeys,
+            canLockCell = cellLockOk != false,
+            lockNeedsReboot = true,
             isBeta = true,
             backendLabel = "ZTE Web",
             detail = "http://$host:$port",
+            canEnableAccess = true,
         )
+
+
 
     private fun headers() = mapOf("Referer" to "http://$host/index.html", "X-Requested-With" to "XMLHttpRequest")
 
@@ -61,7 +72,7 @@ class ZteHttpBackend(
     private suspend fun ensureLogin(requirePassword: Boolean) {
         if (loggedIn) return
         if (password.isBlank()) {
-            if (requirePassword) throw IllegalStateException("ZTE web login required — enter the password in Setup")
+            if (requirePassword) throw IllegalStateException("Enter the router's web password in Setup")
             return
         }
         val ld = runCatching { query("LD")["LD"] }.getOrNull().orEmpty()
@@ -77,7 +88,7 @@ class ZteHttpBackend(
                 return
             }
         }
-        throw IllegalStateException("ZTE web login failed — check the password (several wrong tries can lock the login for a few minutes)")
+        throw IllegalStateException("Login failed. Check the password. A few wrong tries can lock the login for some minutes.")
     }
 
     private suspend fun readMap(): Map<String, String> {
@@ -103,7 +114,7 @@ class ZteHttpBackend(
         val hex = ZteHttpCodec.lteBandMaskParam(mask, supported)
         val ok = set("BAND_SELECT", listOf("is_gw_band" to "0", "gw_band_mask" to "0", "is_lte_band" to "1", "lte_band_mask" to hex)) ||
             set("SET_LTE_BAND_LOCK", listOf("lte_band_lock" to hex))
-        if (!ok) return ActionResult(false, "ZTE router rejected the band lock (this firmware may not allow web band lock)") to prev
+        if (!ok) return ActionResult(false, "The router said no to the band lock. This firmware may not allow it from the web page.") to prev
         lastLock = mask
         val updated = runCatching { readOnce(prev) }.getOrDefault(prev)
         return ActionResult(true, "Router accepted the change") to updated
@@ -116,6 +127,53 @@ class ZteHttpBackend(
         }
         val updated = runCatching { readOnce(prev) }.getOrDefault(prev)
         return ActionResult(true, "Router accepted the change") to updated
+    }
+
+    override suspend fun setNrBands(bands: Set<Int>, prev: RouterStatus): Pair<ActionResult, RouterStatus> {
+        ensureLogin(requirePassword = true)
+        if (!set("WAN_PERFORM_NR5G_BAND_LOCK", listOf("nr5g_band_mask" to ZteHttpCodec.nrBandParam(bands)))) {
+            return ActionResult(false, "Router rejected the 5G band lock") to prev
+        }
+        val updated = runCatching { readOnce(prev) }.getOrDefault(prev)
+        return ActionResult(true, "Router accepted the change") to updated.copy(cfg = updated.cfg?.copy(nrMask = bands))
+    }
+
+    override suspend fun lockCell(target: CellTarget, prev: RouterStatus): Pair<ActionResult, RouterStatus> {
+        ensureLogin(requirePassword = true)
+        if (target.rat != Rat.LTE) return ActionResult(false, "5G tower lock isn't available over the web page") to prev
+        val ok = set("LTE_LOCK_CELL_SET", listOf("lte_pci_lock" to target.pci.toString(), "lte_earfcn_lock" to target.arfcn.toString()))
+        if (!ok) {
+            cellLockOk = false
+            return ActionResult(false, "Router rejected the tower lock (this firmware may not have it)") to prev
+        }
+        cellLockOk = true
+        set("REBOOT_DEVICE", emptyList())
+        loggedIn = false
+        return ActionResult(true, "Router accepted the tower lock and is restarting") to prev
+    }
+
+    override suspend fun unlockCell(prev: RouterStatus): Pair<ActionResult, RouterStatus> {
+        ensureLogin(requirePassword = true)
+        val ok = set("LTE_LOCK_CELL_SET", listOf("lte_pci_lock" to "0", "lte_earfcn_lock" to "0"))
+        if (!ok) return ActionResult(false, "Router rejected the unlock") to prev
+        set("REBOOT_DEVICE", emptyList())
+        loggedIn = false
+        return ActionResult(true, "Tower lock removed, router is restarting") to prev
+    }
+
+    override fun previewCellLock(target: CellTarget): String =
+        "POST ${ZteHttpCodec.SET} (LTE_LOCK_CELL_SET lte_pci_lock=${target.pci} lte_earfcn_lock=${target.arfcn}), then restart"
+
+    override suspend fun enableAdvancedAccess(prev: RouterStatus, onStep: (String) -> Unit): AccessResult {
+        ensureLogin(requirePassword = true)
+        return AccessUnlock.run(host, prev.model, AccessUnlock.ZTE, onStep) { m -> set(m.goformId, m.fields) }
+    }
+
+    override suspend fun disableAdvancedAccess(): ActionResult {
+        ensureLogin(requirePassword = true)
+        val ok = set("REBOOT_DEVICE", emptyList())
+        loggedIn = false
+        return ActionResult(ok, if (ok) "Router is restarting, which closes ADB/Telnet" else "Router didn't accept the restart. Power-cycle it to close access.")
     }
 
     override suspend fun scanCells(): Pair<List<ScanCell>, String> = emptyList<ScanCell>() to "Cell scan is not supported over ZTE Web"

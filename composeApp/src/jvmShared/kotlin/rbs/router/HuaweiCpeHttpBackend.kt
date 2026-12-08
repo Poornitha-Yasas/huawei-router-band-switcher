@@ -62,7 +62,7 @@ class HuaweiCpeHttpBackend(
             csrf = HuaweiCpeCodec.parseToken(get(HuaweiCpeCodec.SESSION_CSRF).body) ?: csrf
             return
         }
-        if (password.isBlank()) throw IllegalStateException("Huawei eCPE login required — enter the web password in Setup")
+        if (password.isBlank()) throw IllegalStateException("Enter the router's web password in Setup")
         http.clearCookies()
         csrf = null
         val (pem, otp) = HuaweiCpeCodec.parsePubKey(get(HuaweiCpeCodec.PUBKEY).body)
@@ -82,7 +82,7 @@ class HuaweiCpeHttpBackend(
             ),
         )
         csrf = HuaweiCpeCodec.parseToken(get(HuaweiCpeCodec.SESSION_CSRF).body)
-            ?: throw IllegalStateException("Huawei eCPE login failed — check username and password")
+            ?: throw IllegalStateException("Login failed. Check the username and password.")
         loggedIn = true
     }
 

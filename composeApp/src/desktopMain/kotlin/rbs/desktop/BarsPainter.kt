@@ -33,7 +33,7 @@ class BarsPainter(private val filled: Int, private val lit: Color) : Painter() {
             if (state.busy == Busy.APPLYING) return 4 to Palette.Ink
             if (state.conn is Conn.Failed) return 0 to Palette.Hairline
             val rsrp = state.snapshot?.signal?.rsrp ?: return 0 to Palette.Hairline
-            return Quality.rsrp(rsrp).bars to Palette.Accent
+            return (Quality.overall(state.snapshot?.signal, state.snapshot?.nr)?.level ?: Quality.strength(rsrp)).bars to Palette.Accent
         }
     }
 }

@@ -222,7 +222,6 @@ fun BandsScreen(state: UiState, repo: RouterRepository) {
             }
         }
 
-        CellScanSection(state, repo)
     }
 
     when (val p = pending) {

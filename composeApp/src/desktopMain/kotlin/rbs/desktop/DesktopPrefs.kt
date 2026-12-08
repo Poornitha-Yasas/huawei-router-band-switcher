@@ -1,5 +1,6 @@
 package rbs.desktop
 
+import rbs.router.CellPrefs
 import rbs.router.ConnectionMode
 import rbs.router.Settings
 import rbs.router.SettingsStore
@@ -19,11 +20,14 @@ object DesktopPrefs : SettingsStore {
             mode = ConnectionMode.entries.firstOrNull { it.name == prefs.get("mode", null) } ?: d.mode,
             username = prefs.get("username", d.username),
             password = prefs.get("password", d.password),
+            telnetUser = prefs.get("telnetUser", d.telnetUser),
+            telnetPassword = prefs.get("telnetPassword", d.telnetPassword),
             pollSec = prefs.getInt("pollSec", d.pollSec),
             presets = Settings.decodePresets(prefs.get(Settings.PRESETS_KEY, null)),
             confirmQuick = prefs.getBoolean("confirmQuick", d.confirmQuick),
             simpleView = prefs.getBoolean("simpleView", d.simpleView),
             theme = ThemeMode.entries.firstOrNull { it.name == prefs.get("theme", null) } ?: d.theme,
+            cell = CellPrefs.decode(prefs.get(CellPrefs.KEY, null)),
         )
     }
 
@@ -34,11 +38,14 @@ object DesktopPrefs : SettingsStore {
         prefs.put("mode", settings.mode.name)
         prefs.put("username", settings.username)
         prefs.put("password", settings.password)
+        prefs.put("telnetUser", settings.telnetUser)
+        prefs.put("telnetPassword", settings.telnetPassword)
         prefs.putInt("pollSec", settings.pollSec)
         prefs.put(Settings.PRESETS_KEY, Settings.encodePresets(settings.presets))
         prefs.putBoolean("confirmQuick", settings.confirmQuick)
         prefs.putBoolean("simpleView", settings.simpleView)
         prefs.put("theme", settings.theme.name)
+        prefs.put(CellPrefs.KEY, settings.cell.encode().take(Preferences.MAX_VALUE_LENGTH))
         prefs.flush()
     }
 
@@ -66,6 +73,14 @@ object DesktopPrefs : SettingsStore {
             if (v == null) return
             prefs.putFloat("widgetX", v.first)
             prefs.putFloat("widgetY", v.second)
+            prefs.flush()
+        }
+
+    var mainBounds: List<Float>?
+        get() = prefs.get("mainBounds", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 4 && it[2] >= 480f && it[3] >= 400f }
+        set(v) {
+            if (v == null) return
+            prefs.put("mainBounds", v.joinToString(","))
             prefs.flush()
         }
 

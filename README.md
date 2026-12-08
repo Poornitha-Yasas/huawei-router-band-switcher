@@ -15,34 +15,78 @@ The router exposes an ADB shell on the LAN. The app connects to it, runs a short
 script that speaks AT commands to the modem on `/dev/appvcom1`, and parses whatever comes
 back. Nothing is installed on the router, and the router login is never used.
 
-**Signal tab**
+Pages are in a side menu (a drawer on phones, a collapsible panel on wide screens and desktop),
+grouped as Monitor, Control and App, so new pages don't crowd a bottom bar.
 
-- RSRP with a 24-segment meter and a quality scale (excellent ... poor), plus SINR, RSRQ and RSSI
+**Signal**
+
+- An overall rating that mixes strength (RSRP) and quality (SINR). Quality counts more because it
+  decides speed. RSRP sits about 30 dB under RSSI on a 20 MHz carrier, so judging by RSRP alone made
+  good links look Fair. Cut-offs: strength Excellent ≥ −85, Good ≥ −95, Fair ≥ −105 dBm; quality
+  Excellent ≥ 15, Good ≥ 8, Fair ≥ 0 dB
+- The tower you're on and roughly how far away it is
+- RSRP with a 24-segment meter and a scale, plus SINR, RSRQ and RSSI
 - 5-minute rolling charts for RSRP and SINR
 - MIMO rank, CQI, receive antenna count, RSRP/SINR per antenna
 - Serving cell: PCI, eNB and sector (decoded from the cell ID), EARFCN, frequencies, bandwidth, TAC, PLMN
 - Carrier aggregation entries, if the modem reports them
 
-**Bands tab**
+**Towers**
+
+- Every tower the app has seen: the one you're on, neighbours the router reports, and any found by a band check or deep scan
+- Each card reads like "B3 · 1800 MHz · Tower 12345/2 · ≈ 1.2 km · Good". Tap it for PCI, EARFCN, cell ID, eNB/sector, TAC, signal, timing advance and when it was last seen
+- Sort by best, nearest or band. The best one is marked Recommended
+- **Lock to this tower** asks once in plain words, then checks that the router really moved
+- Routers that can't lock a single tower get a band lock instead, which sticks when the tower is alone on its band
+- **Check every band** works on any router that can lock bands. It tries each band for a few seconds, notes the tower, and puts your bands back, even if something fails
+- **Deep scan** (Huawei ADB) detaches the modem for about a minute, because most HiSilicon firmware refuses `AT^NETSCAN` while connected
+
+Distance comes from timing advance when the router reports it (×78 m). Otherwise it's estimated from
+signal strength and shown with ≈. You can switch on tower lookup in Setup (beaconDB, no key; or
+OpenCellID with your key) and enter the router's location to get real distance and direction. That
+sends the cell ID to the service you pick. It's off by default.
+
+**Failover**
+
+Pick a main tower and up to three backups. The app switches when there's no service for 20 s, a minute
+of Poor signal, or three failed internet checks in a row. If every backup fails, it uses the best tower
+in range. It waits at least 90 s between switches and caps switches per hour. To switch back, it watches
+the main tower in the neighbour list and returns once it has been clearly better for two minutes. On
+routers without a neighbour list it tries the main tower after 2, 5, 15 and 30 minutes. On Android this
+runs in a foreground service, so it keeps going with the app closed. A log shows each switch and why.
+
+**Bands**
 
 - The bands the firmware says it supports, read from `AT^SYSCFGEX=?`
 - A band picker with the serving band marked, and an Apply button that shows the exact AT command before it sends anything
 - Network mode: auto, 4G only, 3G only, 2G only
 - Presets (bands 1, 3, 5, 38 and 40 by default) that also appear on the widgets and in the Windows tray menu
-- Nearby cells: asks the modem for nearby LTE cells and lists band, EARFCN, PCI, RSRP, PLMN and TAC. A scan
-  can stall the data connection for up to ~90 seconds, so it asks first.
 
-**Aim tab**
+**Aim**
 
 An antenna-aiming view. It refreshes about every 0.7 seconds while open and shows a large live RSRP with the
 distance from your best reading, SINR and RSRQ, a best-so-far marker on the scale, and a trend line. Turn the
 router a little at a time and stop where the marker and SINR peak.
 
-**Setup tab**
+**Setup**
 
-Router IP, ADB port (1-65535), refresh interval (1-60 seconds), light, dark or system appearance, and
-the model, firmware and LTE category reported by the modem. Invalid or blank connection settings are
-shown inline and cannot be saved.
+Router IP, connection type, ports, logins, refresh interval (1-60 seconds), tower lookup, appearance,
+and the model, firmware and LTE category the modem reports. Invalid settings are flagged inline and
+can't be saved.
+
+**Advanced access (ZTE and ZLT, Beta)**
+
+On ZTE and ZLT routers you're logged in to, Setup can switch on ADB inside the router (`USB_MODE_SWITCH`,
+and `TZ_CMD_SECURE_LOGIN` on ZLT S10 firmware older than 1.13). With ADB the app can send AT commands for
+tower lock and neighbour cells. You have to confirm that you own the router first. It only talks to
+addresses on your home network and uses nothing that works without a login. **Turn off** restarts the
+router to close access again. Many provider builds have this switched off. Nothing is offered for Huawei
+HiLink, because there's no reliable method for current firmware.
+
+**Desktop**
+
+Denser layout, Ctrl+1…8 to jump between pages, Alt+Left to go back, F5 to re-read the router, and the
+window's size and position are remembered.
 
 **Windows extras**
 
@@ -77,7 +121,9 @@ In practice this covers:
 | **ZTE pocket / dongle** (`MF920`, `MF910`, `MF971`, `MF79`, `MF833`, `MU5001`) and ZTE-based 4G UFI sticks | ZTE Web (Beta, untested) | Uses `/goform/` with Referer and an `AD` token on every settings request. Login is Base64, SHA256(Base64) or SHA256 with the `LD` token, depending on firmware. Band lock uses `BAND_SELECT` (`lte_band_mask`), falling back to `SET_LTE_BAND_LOCK`. Mode uses `SET_BEARER_PREFERENCE`. Several wrong passwords can lock the login for a few minutes. |
 | **Huawei pocket Wi-Fi** (`E5576`, `E5577`, `E5783`, `E5785`, `E5787`, `E5788`) | Huawei Web (Beta) | Same HiLink API as the home routers. Some pocket firmware ignores `LTEBand`, in which case the lock is accepted but has no effect. |
 | **Huawei `B2368-22` / `B2368-66`** (two-part outdoor eCPE), **`B2338`** | Huawei B2368 (Beta, untested) | Older non-HiLink web UI over HTTPS (`192.168.1.1:443`). Logs in with RSA + one-time password on `/cgi-bin/sysconf.cgi` and reads signal from `status_modem_status.asp`. The band-lock call is a best guess because no public documentation exists. Please send **Copy diagnostics** output so it can be confirmed. |
-| **Tozed / ZLT `S10`** (Dialog `p21k`), **`S10G`**, **`S12`**, **`S12 Pro`**, **`S50`** | ZLT Web (Beta) | No ADB; uses `POST /goform/goform_get_cmd_process` / `/reqproc/`, `CSRFToken` + MD5/Base64 login, and `TZ_GET_LOCK_BAND` / `TZ_SET_LOCK_BAND`. Some ISP builds require `tech`/`superadmin` login. |
+| **ZTE `MF286` / `MF289` / `MC801A` / `MC888`** | ZTE Web (Beta) | Tower lock through `LTE_LOCK_CELL_SET` (the router restarts to apply it), 5G band lock through `WAN_PERFORM_NR5G_BAND_LOCK`, neighbours from `ngbr_cell_info` when the firmware has it. |
+| **Quectel-based CPEs** (RM500/RM520, EM/EG series) with ADB or Telnet | ADB / Telnet (AT, Beta) | Detected from `AT+CGMI`/`AT+CGMM`. Reads `AT+QENG`, locks bands with `AT+QNWPREFCFG` and towers with `AT+QNWLOCK` (5G tower lock is SA only). Locks are lost on power-off, so the app sets them again when the router comes back. |
+| **Tozed / ZLT `S10`** (Dialog `p21k`), **`S10G`**, **`S12`**, **`S12 Pro`**, **`S20`**, **`X21`**, **`S50`** | ZLT Web (Beta) | No ADB; uses `POST /goform/goform_get_cmd_process` / `/reqproc/`, `CSRFToken` + MD5/Base64 login, and `TZ_GET_LOCK_BAND` / `TZ_SET_LOCK_BAND`. Some ISP builds require `tech`/`superadmin` login. |
 
 If you have run it on a model that works (or want to report a firmware variant), open an issue with the model, firmware version, and Setup **Copy diagnostics** output so it can be listed or added here.
 

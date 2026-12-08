@@ -1,5 +1,8 @@
 package rbs.at
 
+import rbs.model.CellSource
+import rbs.model.Rat
+import rbs.model.SeenCell
 import rbs.model.CaEntry
 import rbs.model.Cell
 import rbs.model.Freq
@@ -220,6 +223,31 @@ object AtParser {
             cid = f.getOrNull(8)?.takeIf { it.isNotEmpty() },
             pci = f.int(11),
             raw = v,
+        )
+    }
+
+    fun monnc(lines: List<String>, now: Long): List<SeenCell> = lines.mapNotNull { l ->
+        val f = csv(l).map { it.trim().trim('"') }
+        val rat = when (f.getOrNull(0)?.uppercase()) {
+            "LTE" -> Rat.LTE
+            "NR" -> Rat.NR
+            else -> return@mapNotNull null
+        }
+        val arfcn = f.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+        val pci = f.getOrNull(2)?.let { it.toIntOrNull() ?: it.removePrefix("0x").removePrefix("0X").toIntOrNull(16) } ?: return@mapNotNull null
+        val rsrp = f.getOrNull(3)?.toIntOrNull()?.takeIf { it in -160..-20 }
+        val rsrq = f.getOrNull(4)?.toDoubleOrNull()?.takeIf { it in -40.0..0.0 }
+        val sinr = if (rat == Rat.NR) f.getOrNull(5)?.toDoubleOrNull()?.takeIf { it in -30.0..50.0 } else null
+        SeenCell(
+            rat = rat,
+            arfcn = arfcn,
+            pci = pci,
+            band = if (rat == Rat.LTE) LteBands.fromEarfcn(arfcn) else null,
+            rsrp = rsrp,
+            rsrq = rsrq,
+            sinr = sinr,
+            lastSeen = now,
+            source = CellSource.NEIGHBOUR,
         )
     }
 }

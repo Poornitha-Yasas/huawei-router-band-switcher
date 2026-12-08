@@ -32,6 +32,8 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
     var mode by remember(state.settings) { mutableStateOf(state.settings.mode) }
     var username by remember(state.settings) { mutableStateOf(state.settings.username) }
     var password by remember(state.settings) { mutableStateOf(state.settings.password) }
+    var telnetUser by remember(state.settings) { mutableStateOf(state.settings.telnetUser) }
+    var telnetPassword by remember(state.settings) { mutableStateOf(state.settings.telnetPassword) }
     var poll by remember(state.settings) { mutableStateOf(state.settings.pollSec.toString()) }
     var detecting by remember { mutableStateOf(false) }
     var detectMsg by remember { mutableStateOf<String?>(null) }
@@ -40,7 +42,7 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
-    val input = validateSettingsInput(host, port, poll, state.settings, httpPort, mode, username, password)
+    val input = validateSettingsInput(host, port, poll, state.settings, httpPort, mode, username, password, telnetUser, telnetPassword)
     val parsed = input.settings
 
     Screen(
@@ -53,6 +55,7 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
         Display(state.settings.host, 28.sp)
         val connSubtitle = when (state.settings.mode) {
             ConnectionMode.HUAWEI_ADB -> "ADB port ${state.settings.port}"
+            ConnectionMode.TELNET_AT -> "Telnet port ${if (state.settings.port == 5555) 23 else state.settings.port}"
             ConnectionMode.HUAWEI_HTTP, ConnectionMode.ZLT_HTTP, ConnectionMode.HUAWEI_CPE_HTTP, ConnectionMode.ZTE_HTTP -> "${state.settings.mode.label} · port ${state.settings.httpPort}"
             ConnectionMode.AUTO -> "Auto (ADB ${state.settings.port} / Web ${state.settings.httpPort})"
         }
@@ -60,7 +63,7 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
 
         Section("Router connection", trailing = state.capabilities.backendLabel.takeIf { it.isNotEmpty() }?.let { if (state.capabilities.isBeta) "$it · Beta" else it }) {
             ChoiceRow(ConnectionMode.entries, { if (it.isBeta) "${it.label} *" else it.label }, { mode == it }, { mode = it }, minWidth = 96.dp)
-            Body("* Beta experiments: Web HTTP backends (Huawei 4G/5G E6888, Huawei B2368 eCPE over HTTPS, ZLT S10/S12/S50, ZTE MF pocket routers) and non-standard ADB fallbacks.", size = 12.sp, color = Palette.Ink3)
+            Body("* Beta: web logins for Huawei HiLink (B310, B311, B535, B618, H112, H155, E5577), Huawei B2368, ZLT/Tozed (S10, S20, X21), ZTE (MF286, MF289, MC801A, MC888), plus Telnet for Quectel-based CPEs.", size = 12.sp, color = Palette.Ink3)
             Field("Router IP", host, { host = it }, Modifier.fillMaxWidth(), KeyboardType.Uri, error = input.hostError)
             if (repo.canDetectRouter) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -75,7 +78,7 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
                                 if (found != null) {
                                     host = found.first
                                     mode = found.second
-                                    detectMsg = "Found ${found.second.label} at ${found.first} — tap Save"
+                                    detectMsg = "Found ${found.second.label} at ${found.first}. Tap Save."
                                 } else {
                                     detectMsg = "No ADB or Huawei/ZLT web router found on common LAN IPs"
                                 }
@@ -88,20 +91,26 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
                 detectMsg?.let { Body(it, size = 12.sp, color = Palette.Ink2) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (mode == ConnectionMode.AUTO || mode == ConnectionMode.HUAWEI_ADB) {
-                    Field("ADB port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number, error = input.portError)
+                if (mode == ConnectionMode.AUTO || mode == ConnectionMode.HUAWEI_ADB || mode == ConnectionMode.TELNET_AT) {
+                    Field(if (mode == ConnectionMode.TELNET_AT) "Telnet port" else "ADB port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number, error = input.portError)
                 }
-                if (mode != ConnectionMode.HUAWEI_ADB) {
+                if (mode != ConnectionMode.HUAWEI_ADB && mode != ConnectionMode.TELNET_AT) {
                     Field("Web port", httpPort, { httpPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), KeyboardType.Number, error = input.httpPortError)
                 }
                 Field("Refresh", poll, { poll = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), KeyboardType.Number, note = "s", error = input.pollError)
             }
-            if (mode != ConnectionMode.HUAWEI_ADB) {
+            if (mode == ConnectionMode.TELNET_AT) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field("Telnet user", telnetUser, { telnetUser = it }, Modifier.weight(1f))
+                    Field("Telnet password", telnetPassword, { telnetPassword = it }, Modifier.weight(1f), KeyboardType.Password, note = "optional", visualTransformation = PasswordVisualTransformation())
+                }
+                Body("Use port 23 unless your router uses another one. If the port box says 5555, the app uses 23.", size = 12.sp, color = Palette.Ink3)
+            } else if (mode != ConnectionMode.HUAWEI_ADB) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Field("Username", username, { username = it }, Modifier.weight(1f))
                     Field("Password", password, { password = it }, Modifier.weight(1f), KeyboardType.Password, note = "optional", visualTransformation = PasswordVisualTransformation())
                 }
-                Body("Web login is used for non-ADB Huawei HiLink and ZLT S10/S12/S50 routers. Stored locally on this device.", size = 12.sp, color = Palette.Ink3)
+                Body("The same login you use on the router's web page. Saved only on this device.", size = 12.sp, color = Palette.Ink3)
             }
         }
         Section("Router", trailing = state.status.model) {
@@ -122,14 +131,16 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
                 Modifier.fillMaxWidth(),
             )
         }
+        TowerLookupSection(state, repo)
+        if (state.capabilities.canEnableAccess) AdvancedAccessSection(state, repo)
         Section("Appearance", trailing = state.settings.theme.label) {
             ChoiceRow(ThemeMode.entries, { it.label }, { state.settings.theme == it }, repo::setTheme)
         }
         Section("Display") {
             ListRow("Simple view", trailing = { Toggle(state.settings.simpleView, repo::setSimpleView) })
             Body(
-                if (state.settings.simpleView) "Shows signal strength and connection quality in plain language. Turn this off to see every technical reading."
-                else "Shows every available technical reading. Turn on Simple view for a shorter, plain-language Signal screen.",
+                if (state.settings.simpleView) "Signal shows strength and quality in plain words. Turn off to see every reading."
+                else "Signal shows every reading. Turn on for a shorter, plain-words view.",
                 size = 13.sp,
                 color = Palette.Ink3,
             )
@@ -137,14 +148,65 @@ fun SettingsScreen(state: UiState, repo: RouterRepository, platformControls: (@C
         platformControls?.invoke()
         Section("How it works") {
             Body(
-                "In Auto mode the app checks ADB (AT commands over the router's modem port) first, then falls back to the router's local Web API (Huawei HiLink XML or ZLT/Tozed S10/S12/S50). " +
-                    "Polling only reads values; band or mode changes happen only after you confirm.",
+                "Auto tries ADB first, then the router's web page (Huawei, ZTE, ZLT). Reading signal never changes anything. Band, mode and tower changes only happen after you confirm.",
             )
             Body(
-                "Security: all connections stay on your local private network. Keep ADB or admin web access restricted to trusted LAN devices and never forward router management ports to the internet.",
+                "The app only talks to addresses on your home network. Don't open the router's ADB, Telnet or admin page to the internet.",
                 size = 13.sp,
                 color = Palette.Ink3,
             )
         }
+    }
+}
+
+@Composable
+private fun TowerLookupSection(state: UiState, repo: RouterRepository) {
+    val cell = state.settings.cell
+    var key by remember(cell.openCellIdKey) { mutableStateOf(cell.openCellIdKey) }
+    var home by remember(cell.homeLat, cell.homeLon) {
+        mutableStateOf(if (cell.homeLat != null && cell.homeLon != null) "${cell.homeLat}, ${cell.homeLon}" else "")
+    }
+    val parsedHome = home.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 2 && it[0] in -90.0..90.0 && it[1] in -180.0..180.0 }
+    Section("Tower locations", trailing = cell.lookup.label) {
+        ChoiceRow(rbs.router.LookupMode.entries, { it.label }, { cell.lookup == it }, { m -> repo.updateCellPrefs { it.copy(lookup = m) } })
+        Body(
+            when (cell.lookup) {
+                rbs.router.LookupMode.OFF -> "Distances are estimated on this device. Nothing is sent anywhere."
+                rbs.router.LookupMode.BEACONDB -> "Sends the tower's cell ID (network, area code, cell number) to beaconDB to find where it is. No key needed."
+                rbs.router.LookupMode.OPENCELLID -> "Sends the tower's cell ID to OpenCellID. Get a free key at opencellid.org."
+            },
+            size = 12.sp,
+            color = Palette.Ink3,
+        )
+        if (cell.lookup == rbs.router.LookupMode.OPENCELLID) {
+            Field("OpenCellID key", key, { key = it.trim() }, Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation())
+        }
+        Field("Router location (lat, lon)", home, { home = it }, Modifier.fillMaxWidth(), note = "for real distance", error = if (home.isNotBlank() && parsedHome == null) "Use the form 6.9271, 79.8612" else null)
+        Body("Copy it from a maps app: long-press where the router is and copy the numbers.", size = 12.sp, color = Palette.Ink3)
+        val changed = key != cell.openCellIdKey || parsedHome?.getOrNull(0) != cell.homeLat || parsedHome?.getOrNull(1) != cell.homeLon
+        QuietButton("Save tower settings", {
+            repo.updateCellPrefs { it.copy(openCellIdKey = key, homeLat = parsedHome?.get(0), homeLon = parsedHome?.get(1)) }
+        }, Modifier.fillMaxWidth(), enabled = changed && (home.isBlank() || parsedHome != null))
+    }
+}
+
+@Composable
+private fun AdvancedAccessSection(state: UiState, repo: RouterRepository) {
+    var agreed by remember { mutableStateOf(false) }
+    Section("Advanced access", trailing = "Beta") {
+        Body(
+            "Turns on ADB or Telnet inside the router so the app can lock towers and see neighbour cells directly. It uses debug switches in the router's firmware.",
+            size = 13.sp,
+        )
+        Notice(
+            "Only do this on a router you own. It may void the warranty. In rare cases the router needs a restart or factory reset to recover. While it's on, anyone on your Wi-Fi can reach ADB/Telnet.",
+            ok = false,
+        )
+        ListRow("I own this router and accept the risk", rule = false, trailing = { Toggle(agreed, { agreed = it }) })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton("Turn on", repo::enableAccess, Modifier.weight(1f), enabled = agreed && state.busy == null && state.conn == Conn.Online)
+            QuietButton("Turn off", repo::disableAccess, Modifier.weight(1f), enabled = state.busy == null && state.conn == Conn.Online)
+        }
+        state.access?.let { Body(it, size = 12.sp, color = Palette.Ink2) }
     }
 }

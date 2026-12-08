@@ -339,7 +339,7 @@ class HuaweiHttpBackend(
             "Router web session/auth rejected (${err.code})"
         }
         108001, 108002, 108006 -> "Wrong router username or password (${err.code})"
-        108007 -> "Too many failed router logins — wait a few minutes (${err.code})"
+        108007 -> "Too many wrong logins. Wait a few minutes and try again (${err.code})"
         else -> "Router API error ${err.code}${err.message.takeIf { it.isNotEmpty() }?.let { ": $it" }.orEmpty()}"
     }
 

@@ -1,7 +1,9 @@
 package rbs.router
 
 import rbs.at.BandMask
+import rbs.model.CellTarget
 import rbs.model.NetMode
+import rbs.model.Rat
 import rbs.model.ScanCell
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -26,12 +28,17 @@ class ZltHttpBackend(
     private var lastModel: String? = null
     private var lastFirmware: String? = null
     private var tzLockCache: Map<String, String>? = null
+    private var cellLockOk: Boolean? = null
 
     override val capabilities: RouterCapabilities
         get() = RouterCapabilities(
             canLockBands = true,
             canSetMode = true,
             canScanCells = false,
+            canScanNeighbours = "ngbr_cell_info" in lastKeys,
+            canLockCell = cellLockOk != false,
+            lockNeedsReboot = true,
+            canEnableAccess = true,
             isBeta = true,
             backendLabel = "ZLT Web",
             detail = "${endpoint?.name?.lowercase() ?: "probing"} http://$host:$port",
@@ -92,7 +99,7 @@ class ZltHttpBackend(
     private suspend fun ensureLogin(family: ZltEndpointFamily, force: Boolean = false, requirePassword: Boolean = false) {
         if (!force && loggedIn) return
         if (password.isBlank()) {
-            if (requirePassword) throw IllegalStateException("ZLT web login required — enter password in Setup")
+            if (requirePassword) throw IllegalStateException("Enter the router's web password in Setup")
             return
         }
         val user = username.ifBlank { "admin" }
@@ -119,7 +126,7 @@ class ZltHttpBackend(
                 return
             }
         }
-        throw IllegalStateException("ZLT web login failed — check username (admin/superadmin) and password")
+        throw IllegalStateException("Login failed. Check the username (admin or superadmin) and password.")
     }
 
     private suspend fun fetchStatusMap(includeSlow: Boolean = true): Pair<Map<String, String>, Map<String, String>> {
@@ -151,7 +158,7 @@ class ZltHttpBackend(
 
     override suspend fun readOnce(prev: RouterStatus): RouterStatus {
         val (map, tzLock) = fetchStatusMap()
-        val st = ZltHttpCodec.mergeStatus(prev, map, tzLock)
+        val st = ZltHttpCodec.mergeStatus(prev, map, tzLock).copy(neighbours = ZteHttpCodec.neighbours(map["ngbr_cell_info"]))
         lastModel = st.model ?: lastModel
         lastFirmware = st.firmware ?: lastFirmware
         return st
@@ -159,7 +166,7 @@ class ZltHttpBackend(
 
     override suspend fun poll(prev: RouterStatus, includeSlow: Boolean): RouterStatus {
         val (map, tzLock) = fetchStatusMap(includeSlow)
-        val st = ZltHttpCodec.mergeStatus(prev, map, tzLock)
+        val st = ZltHttpCodec.mergeStatus(prev, map, tzLock).copy(neighbours = ZteHttpCodec.neighbours(map["ngbr_cell_info"]))
         lastModel = st.model ?: lastModel
         lastFirmware = st.firmware ?: lastFirmware
         return st
@@ -203,7 +210,7 @@ class ZltHttpBackend(
         }
         return ActionResult(
             false,
-            "ZLT router rejected band lock (this firmware may require tech/superadmin credentials or lacks web band lock)",
+            "The router said no to the band lock. Try the superadmin login, or this firmware may not allow it.",
         ) to prev
     }
 
@@ -222,6 +229,54 @@ class ZltHttpBackend(
         } else {
             ActionResult(false, "ZLT router rejected mode change") to prev
         }
+    }
+
+    private suspend fun goform(id: String, vararg fields: Pair<String, String>): Boolean {
+        val family = detectEndpoint()
+        ensureLogin(family, requirePassword = true)
+        val tok = fetchToken(family)
+        val pairs = buildList {
+            add("isTest" to "false")
+            add("goformId" to id)
+            addAll(fields)
+            if (!tok.isNullOrEmpty()) add("CSRFToken" to tok)
+        }
+        val resp = runCatching { http.post(family.setPath, form(*pairs.toTypedArray()), headers = headers()) }.getOrNull() ?: return false
+        return resp.code == 200 && ZltHttpCodec.isSuccessResult(resp.body)
+    }
+
+    override suspend fun lockCell(target: CellTarget, prev: RouterStatus): Pair<ActionResult, RouterStatus> {
+        if (target.rat != Rat.LTE) return ActionResult(false, "5G tower lock isn't available over the web page") to prev
+        val ok = goform("LTE_LOCK_CELL_SET", "lte_pci_lock" to target.pci.toString(), "lte_earfcn_lock" to target.arfcn.toString())
+        if (!ok) {
+            cellLockOk = false
+            return ActionResult(false, "Router rejected the tower lock. This firmware may hide it.") to prev
+        }
+        cellLockOk = true
+        goform("REBOOT_DEVICE")
+        loggedIn = false
+        return ActionResult(true, "Router accepted the tower lock and is restarting") to prev
+    }
+
+    override suspend fun unlockCell(prev: RouterStatus): Pair<ActionResult, RouterStatus> {
+        val ok = goform("LTE_LOCK_CELL_SET", "lte_pci_lock" to "0", "lte_earfcn_lock" to "0")
+        if (!ok) return ActionResult(false, "Router rejected the unlock") to prev
+        goform("REBOOT_DEVICE")
+        loggedIn = false
+        return ActionResult(true, "Tower lock removed, router is restarting") to prev
+    }
+
+    override fun previewCellLock(target: CellTarget): String =
+        "POST goform (LTE_LOCK_CELL_SET lte_pci_lock=${target.pci} lte_earfcn_lock=${target.arfcn}), then restart"
+
+    override suspend fun enableAdvancedAccess(prev: RouterStatus, onStep: (String) -> Unit): AccessResult =
+        AccessUnlock.run(host, prev.model ?: lastModel, AccessUnlock.ZLT, onStep) { m -> goform(m.goformId, *m.fields.toTypedArray()) }
+
+    override suspend fun disableAdvancedAccess(): ActionResult {
+        goform("TZ_CMD_SECURE_LOGIN", *AccessUnlock.ZLT_OFF.toTypedArray())
+        val ok = goform("REBOOT_DEVICE")
+        loggedIn = false
+        return ActionResult(ok, if (ok) "Router is restarting, which closes ADB/Telnet" else "Router didn't accept the restart. Power-cycle it to close access.")
     }
 
     override suspend fun scanCells(): Pair<List<ScanCell>, String> =

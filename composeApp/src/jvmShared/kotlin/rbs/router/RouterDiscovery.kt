@@ -16,7 +16,11 @@ data class DetectedRouter(val host: String, val mode: ConnectionMode, val label:
 object RouterBackendFactory {
     fun create(settings: Settings): RouterBackend = when (settings.mode) {
         ConnectionMode.AUTO -> AutoRouterBackend(settings)
-        ConnectionMode.HUAWEI_ADB -> HuaweiAdbBackend(AtClient(AdbTransport(settings.host, settings.port)))
+        ConnectionMode.HUAWEI_ADB -> AtModemBackend(AtClient(AdbTransport(settings.host, settings.port)), "ADB")
+        ConnectionMode.TELNET_AT -> AtModemBackend(
+            AtClient(TelnetTransport(settings.host, telnetPort(settings.port), settings.telnetUser, settings.telnetPassword)),
+            "Telnet",
+        )
         ConnectionMode.HUAWEI_HTTP -> HuaweiHttpBackend(settings.host, settings.httpPort, settings.username, settings.password)
         ConnectionMode.ZLT_HTTP -> ZltHttpBackend(settings.host, settings.httpPort, settings.username, settings.password)
         ConnectionMode.ZTE_HTTP -> ZteHttpBackend(settings.host, settings.httpPort, settings.password)
@@ -24,6 +28,8 @@ object RouterBackendFactory {
     }
 
     fun cpePort(httpPort: Int): Int = if (httpPort == 80) 443 else httpPort
+
+    fun telnetPort(port: Int): Int = if (port == 5555) 23 else port
 }
 
 class AutoRouterBackend(
@@ -39,8 +45,9 @@ class AutoRouterBackend(
         val errors = mutableListOf<String>()
 
         // 1. Try ADB (Huawei / generic AT-over-ADB)
-        val adbBackend = HuaweiAdbBackend(
+        val adbBackend = AtModemBackend(
             AtClient(AdbTransport(settings.host, settings.port, connectTimeoutMs = 1_500)),
+            "ADB",
         )
         try {
             adbBackend.readOnce(RouterStatus())

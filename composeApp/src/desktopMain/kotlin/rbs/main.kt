@@ -25,9 +25,10 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberDialogState
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
-import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -39,11 +40,20 @@ import rbs.desktop.BarsPainter
 import rbs.desktop.DesktopPrefs
 import rbs.desktop.FloatingWidgetContent
 import rbs.router.RouterBackendFactory
+import rbs.router.NetServices
 import rbs.router.RouterDiscovery
 import rbs.router.RouterOps
 import rbs.router.RouterRepository
 import rbs.router.UiState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import rbs.ui.App
+import rbs.ui.Destination
+import rbs.ui.NavState
 import rbs.ui.AppTheme
 import rbs.ui.Body
 import rbs.ui.ConfirmPanel
@@ -61,7 +71,6 @@ private fun tooltip(state: UiState): String {
     return "B${f.band} · RSRP ${s.rsrp} · SINR ${s.sinr?.f1() ?: "--"} · RSRQ ${s.rsrq?.f1() ?: "--"}"
 }
 
-@OptIn(DelicateCoroutinesApi::class)
 fun main(args: Array<String>) {
     val repo = RouterRepository(
         store = DesktopPrefs,
@@ -69,22 +78,24 @@ fun main(args: Array<String>) {
         routerDetector = { adbPort, httpPort ->
             RouterDiscovery.detectOnLan(adbPort, httpPort)?.let { it.host to it.mode }
         },
+        services = NetServices.services(),
     )
     repo.start()
     val scheduleStore = KeyValueScheduleStore(DesktopPrefs::getString, DesktopPrefs::putString)
     val schedules = ScheduleController(
         store = scheduleStore,
         describeNext = { ScheduleEngine.describeNext(it, System.currentTimeMillis()) },
-        applyNow = { step -> ScheduleEngine.apply(DesktopPrefs.load(), step).let { it.ok to it.message } },
+        applyNow = { step -> ScheduleEngine.apply(repo, step).let { it.ok to it.message } },
         onChanged = {},
         now = System::currentTimeMillis,
         formatStamp = { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm")) },
         backgroundNote = "Runs while Band Switcher is open or minimized to the tray.",
     )
-    GlobalScope.launch(Dispatchers.Default) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    appScope.launch {
         while (isActive) {
             runCatching {
-                if (ScheduleEngine.runDue(scheduleStore, DesktopPrefs.load()) != null) {
+                if (ScheduleEngine.runDue(scheduleStore, DesktopPrefs.load(), session = repo) != null) {
                     schedules.reload()
                     repo.refreshConfig()
                 }
@@ -98,6 +109,18 @@ fun main(args: Array<String>) {
         var mainVisible by remember { mutableStateOf(!startInWidget) }
         var widgetVisible by remember { mutableStateOf(startInWidget || DesktopPrefs.widgetVisible) }
         var pending by remember { mutableStateOf<ULong?>(null) }
+        val nav = remember { NavState() }
+        val savedMain = remember { DesktopPrefs.mainBounds }
+        val mainWindow = rememberWindowState(
+            width = (savedMain?.get(2) ?: 1000f).dp,
+            height = (savedMain?.get(3) ?: 760f).dp,
+            position = savedMain?.let { WindowPosition(it[0].dp, it[1].dp) } ?: WindowPosition.PlatformDefault,
+        )
+        LaunchedEffect(mainWindow) {
+            snapshotFlow { mainWindow.position to mainWindow.size }.collect { (p, sz) ->
+                if (p is WindowPosition.Absolute) DesktopPrefs.mainBounds = listOf(p.x.value, p.y.value, sz.width.value, sz.height.value)
+            }
+        }
         val trayState = rememberTrayState()
         val (bars, barColor) = BarsPainter.spec(state)
         val icon = remember(bars, barColor) { BarsPainter(bars, barColor) }
@@ -107,6 +130,7 @@ fun main(args: Array<String>) {
             DesktopPrefs.widgetVisible = v
         }
         val quit = {
+            appScope.cancel()
             repo.stop()
             exitApplication()
         }
@@ -144,14 +168,24 @@ fun main(args: Array<String>) {
             },
             title = "Router Band Switcher",
             icon = icon,
-            state = rememberWindowState(width = 1080.dp, height = 880.dp),
+            state = mainWindow,
+            onPreviewKeyEvent = { e ->
+                if (e.type != KeyEventType.KeyDown) return@Window false
+                val n = (e.key.keyCode - Key.One.keyCode).toInt()
+                when {
+                    e.isCtrlPressed && n in 0 until Destination.entries.size -> { nav.go(Destination.entries[n]); true }
+                    e.key == Key.F5 -> { repo.refreshConfig(); true }
+                    e.isAltPressed && e.key == Key.DirectionLeft -> nav.back()
+                    else -> false
+                }
+            },
         ) {
-            App(repo, schedules) {
+            App(repo, schedules, platformControls = {
                 Section("Windows widget") {
                     ListRow("Floating widget", rule = false, trailing = { Toggle(widgetVisible, setWidget) })
-                    Body("Always-on-top mini panel with signal and quick switch. The tray icon has the same presets.", size = 13.sp, color = Palette.Ink3)
+                    Body("A small always-on-top window with signal and quick switch. The tray icon has the same presets.", size = 13.sp, color = Palette.Ink3)
                 }
-            }
+            }, nav = nav, compact = true)
         }
 
         if (widgetVisible) {

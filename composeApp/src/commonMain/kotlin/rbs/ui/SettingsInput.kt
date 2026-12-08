@@ -20,13 +20,15 @@ internal fun validateSettingsInput(
     mode: ConnectionMode = current.mode,
     username: String = current.username,
     password: String = current.password,
+    telnetUser: String = current.telnetUser,
+    telnetPassword: String = current.telnetPassword,
 ): SettingsInputResult {
     val normalizedHost = host.trim()
     val hostError = if (normalizedHost.isEmpty()) "Enter a router address." else null
 
     val portValue = port.toIntOrNull()
     val portError = when {
-        port.isBlank() -> "Enter an ADB port."
+        port.isBlank() -> "Enter a port."
         portValue == null || portValue !in 1..65535 -> "Port must be between 1 and 65535."
         else -> null
     }
@@ -56,6 +58,8 @@ internal fun validateSettingsInput(
                         mode = mode,
                         username = username.trim().ifEmpty { "admin" },
                         password = password,
+                        telnetUser = telnetUser.trim().ifEmpty { "root" },
+                        telnetPassword = telnetPassword,
                         pollSec = validPoll,
                     )
                 }

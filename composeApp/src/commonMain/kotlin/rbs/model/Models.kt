@@ -8,6 +8,7 @@ data class Signal(
     val rsrq: Double? = null,
     val rscp: Int? = null,
     val ecio: Double? = null,
+    val ta: Int? = null,
 )
 
 data class Freq(
@@ -89,6 +90,7 @@ data class NrSignal(
     val arfcn: Int? = null,
     val pci: Int? = null,
     val dlBwMhz: Double? = null,
+    val ta: Int? = null,
 )
 
 data class Snapshot(
@@ -176,4 +178,54 @@ object NrBands {
     ).associateBy { it.number }
 
     fun of(n: Int): LteBand = known[n] ?: LteBand(n, "", "")
+}
+
+enum class Rat { LTE, NR }
+
+data class CellTarget(val rat: Rat, val arfcn: Int, val pci: Int, val band: Int? = null, val scs: Int? = null) {
+    val key: String get() = "${rat.name}:$arfcn:$pci"
+
+    fun encode(): String = listOf(rat.name, arfcn, pci, band ?: "", scs ?: "").joinToString(",")
+
+    companion object {
+        fun decode(s: String?): CellTarget? {
+            val f = s?.split(',') ?: return null
+            if (f.size < 3) return null
+            val rat = runCatching { Rat.valueOf(f[0]) }.getOrNull() ?: return null
+            return CellTarget(rat, f[1].toIntOrNull() ?: return null, f[2].toIntOrNull() ?: return null, f.getOrNull(3)?.toIntOrNull(), f.getOrNull(4)?.toIntOrNull())
+        }
+    }
+}
+
+enum class CellSource(val label: String) {
+    SERVING("Connected now"),
+    CA("Extra carrier"),
+    NEIGHBOUR("Router neighbour list"),
+    SWEEP("Band check"),
+    SCAN("Deep scan"),
+}
+
+data class SeenCell(
+    val rat: Rat,
+    val arfcn: Int,
+    val pci: Int,
+    val band: Int? = null,
+    val ci: Long? = null,
+    val tac: Int? = null,
+    val plmn: String? = null,
+    val rsrp: Int? = null,
+    val rsrq: Double? = null,
+    val sinr: Double? = null,
+    val rssi: Int? = null,
+    val bestRsrp: Int? = null,
+    val ta: Int? = null,
+    val bwMhz: Double? = null,
+    val lastSeen: Long = 0L,
+    val source: CellSource = CellSource.SERVING,
+    val serving: Boolean = false,
+) {
+    val key: String get() = "${rat.name}:$arfcn:$pci"
+    val target: CellTarget get() = CellTarget(rat, arfcn, pci, band)
+    val enb: Long? get() = ci?.let { if (rat == Rat.NR) it / 4096 else it / 256 }
+    val sector: Long? get() = ci?.let { if (rat == Rat.NR) it % 4096 else it % 256 }
 }

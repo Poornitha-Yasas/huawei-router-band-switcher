@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +25,8 @@ import rbs.res.jetbrains_mono_medium
 import rbs.res.jetbrains_mono_regular
 import rbs.res.space_grotesk_medium
 import rbs.router.ThemeMode
+
+val LocalCompact = staticCompositionLocalOf { false }
 
 class Colors(
     val dark: Boolean,
@@ -114,7 +118,7 @@ fun rememberAppFonts(): AppFonts = AppFonts(
 fun themeColors(mode: ThemeMode): Colors = Palette.of(mode, isSystemInDarkTheme())
 
 @Composable
-fun AppTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+fun AppTheme(mode: ThemeMode = ThemeMode.SYSTEM, compact: Boolean = false, content: @Composable () -> Unit) {
     val c = themeColors(mode)
     if (Palette.current !== c) Palette.current = c
     val fonts = rememberAppFonts()
@@ -153,7 +157,9 @@ fun AppTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit
             outline = c.Ink3, outlineVariant = c.Hairline, error = c.Alert, scrim = c.Scrim,
         )
     }
-    CompositionLocalProvider(LocalFonts provides fonts) {
+    val base0 = LocalDensity.current
+    val density = if (compact) Density(base0.density * 0.9f, base0.fontScale * 0.95f) else base0
+    CompositionLocalProvider(LocalFonts provides fonts, LocalDensity provides density, LocalCompact provides compact) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

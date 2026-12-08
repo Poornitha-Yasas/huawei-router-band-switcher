@@ -82,7 +82,7 @@ fun FloatingWidgetContent(
             Spacer(Modifier.width(8.dp))
             Column(Modifier.padding(bottom = 6.dp)) {
                 Num("dBm", 11.sp, color = Palette.Ink3)
-                Eyebrow(sig?.rsrp?.let { Quality.rsrp(it).label } ?: "--", color = Palette.Ink, size = 12.sp)
+                Eyebrow(Quality.overall(sig, state.snapshot?.nr)?.level?.label ?: "--", color = Palette.Ink, size = 12.sp)
             }
         }
         Meter(sig?.rsrp?.let(Quality::rsrpFraction) ?: 0f, height = 3.dp)

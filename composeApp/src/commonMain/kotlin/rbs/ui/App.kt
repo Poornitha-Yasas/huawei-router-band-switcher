@@ -1,6 +1,14 @@
 package rbs.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,36 +48,82 @@ import rbs.router.RouterRepository
 import rbs.router.UiState
 import rbs.schedule.ScheduleController
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    SIGNAL("Signal", AppIcons.Signal),
-    BANDS("Bands", AppIcons.Bands),
-    AIM("Aim", AppIcons.Aim),
-    SCHEDULE("Schedule", AppIcons.Schedule),
-    SETTINGS("Setup", AppIcons.Settings),
+enum class NavGroup(val label: String) { MONITOR("Monitor"), CONTROL("Control"), APP("App") }
+
+enum class Destination(val label: String, val icon: ImageVector, val group: NavGroup) {
+    SIGNAL("Signal", AppIcons.Signal, NavGroup.MONITOR),
+    AIM("Aim", AppIcons.Aim, NavGroup.MONITOR),
+    BANDS("Bands", AppIcons.Bands, NavGroup.CONTROL),
+    TOWERS("Towers", AppIcons.Towers, NavGroup.CONTROL),
+    FAILOVER("Failover", AppIcons.Shield, NavGroup.CONTROL),
+    SCHEDULE("Schedule", AppIcons.Schedule, NavGroup.CONTROL),
+    SETUP("Setup", AppIcons.Settings, NavGroup.APP),
+    ABOUT("About", AppIcons.Info, NavGroup.APP),
+}
+
+class NavState {
+    var current by mutableStateOf(Destination.SIGNAL)
+        private set
+    private val stack = ArrayDeque<Destination>()
+    var canGoBack by mutableStateOf(false)
+        private set
+
+    fun go(d: Destination) {
+        if (d == current) return
+        stack.remove(d)
+        stack.addLast(current)
+        if (stack.size > 12) stack.removeFirst()
+        current = d
+        canGoBack = true
+    }
+
+    fun back(): Boolean {
+        val prev = stack.removeLastOrNull() ?: return false
+        current = prev
+        canGoBack = stack.isNotEmpty()
+        return true
+    }
 }
 
 @Composable
-fun App(repo: RouterRepository, schedules: ScheduleController? = null, platformControls: (@Composable () -> Unit)? = null) {
+fun App(
+    repo: RouterRepository,
+    schedules: ScheduleController? = null,
+    platformControls: (@Composable () -> Unit)? = null,
+    nav: NavState = remember { NavState() },
+    compact: Boolean = false,
+) {
     val state by repo.state.collectAsState()
-    var tab by remember { mutableStateOf(Tab.SIGNAL) }
-    AppTheme(state.settings.theme) {
+    AppTheme(state.settings.theme, compact) {
         Box(Modifier.fillMaxSize().background(Palette.Paper)) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 if (maxWidth >= 720.dp) {
+                    var collapsed by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.width(148.dp).fillMaxHeight().padding(top = 56.dp)) {
-                            Tab.entries.forEach { t -> RailTab(t, tab == t) { tab = t } }
-                        }
+                        SideNav(nav.current, collapsed, { collapsed = !collapsed }, Modifier.width(if (collapsed) 60.dp else 176.dp).fillMaxHeight()) { nav.go(it) }
                         VHairline()
-                        Main(state, repo, tab, schedules, platformControls, Modifier.weight(1f))
+                        Main(state, repo, nav, schedules, platformControls, null, Modifier.weight(1f))
                     }
                 } else {
-                    Column(Modifier.fillMaxSize()) {
-                        Main(state, repo, tab, schedules, platformControls, Modifier.weight(1f))
-                        Hairline()
-                        Row(Modifier.fillMaxWidth().height(56.dp)) {
-                            Tab.entries.forEach { t -> BarTab(t, tab == t, Modifier.weight(1f)) { tab = t } }
-                        }
+                    val drawer = rememberDrawerState(DrawerValue.Closed)
+                    val scope = rememberCoroutineScope()
+                    ModalNavigationDrawer(
+                        drawerState = drawer,
+                        scrimColor = Palette.Scrim,
+                        drawerContent = {
+                            Column(
+                                Modifier.fillMaxHeight().width(264.dp).background(Palette.Paper)
+                                    .windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()),
+                            ) {
+                                Display("Band Switcher", 18.sp, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp))
+                                NavList(nav.current, collapsed = false) { d ->
+                                    nav.go(d)
+                                    scope.launch { drawer.close() }
+                                }
+                            }
+                        },
+                    ) {
+                        Main(state, repo, nav, schedules, platformControls, { scope.launch { drawer.open() } }, Modifier.fillMaxSize())
                     }
                 }
             }
@@ -78,34 +132,54 @@ fun App(repo: RouterRepository, schedules: ScheduleController? = null, platformC
 }
 
 @Composable
-private fun BarTab(t: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.fillMaxHeight().selectable(selected = selected, role = Role.Tab, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        val tint = if (selected) Palette.Accent else Palette.Ink3
-        Box(Modifier.size(40.dp, 26.dp).clip(RoundedCornerShape(13.dp)).background(if (selected) Palette.Accent.copy(alpha = 0.14f) else Palette.Paper), contentAlignment = Alignment.Center) {
-            Icon(t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+private fun SideNav(current: Destination, collapsed: Boolean, onToggle: () -> Unit, modifier: Modifier, onSelect: (Destination) -> Unit) {
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().height(44.dp).clickable(onClick = onToggle).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+            Icon(if (collapsed) AppIcons.Expand else AppIcons.Collapse, contentDescription = if (collapsed) "Expand menu" else "Collapse menu", tint = Palette.Ink3, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.height(2.dp))
-        Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 11.sp)
+        NavList(current, collapsed, onSelect)
     }
 }
 
 @Composable
-private fun RailTab(t: Tab, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(44.dp).selectable(selected = selected, role = Role.Tab, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(2.dp, 20.dp).background(if (selected) Palette.Accent else Palette.Paper))
-        Spacer(Modifier.width(14.dp))
-        Icon(t.icon, contentDescription = null, tint = if (selected) Palette.Accent else Palette.Ink3, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Eyebrow(t.label, color = if (selected) Palette.Ink else Palette.Ink3, size = 14.sp)
+private fun NavList(current: Destination, collapsed: Boolean, onSelect: (Destination) -> Unit) {
+    NavGroup.entries.forEach { g ->
+        if (collapsed) {
+            Hairline(Modifier.padding(vertical = 6.dp))
+        } else {
+            Eyebrow(g.label.uppercase(), color = Palette.Ink3, size = 11.sp, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+        }
+        Destination.entries.filter { it.group == g }.forEach { d -> NavItem(d, d == current, collapsed) { onSelect(d) } }
     }
 }
 
 @Composable
-private fun Main(state: UiState, repo: RouterRepository, tab: Tab, schedules: ScheduleController?, platformControls: (@Composable () -> Unit)?, modifier: Modifier) {
+private fun NavItem(d: Destination, selected: Boolean, collapsed: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Palette.Accent.copy(alpha = 0.12f) else Palette.Paper)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(d.icon, contentDescription = if (collapsed) d.label else null, tint = if (selected) Palette.Accent else Palette.Ink3, modifier = Modifier.size(20.dp))
+        if (!collapsed) {
+            Spacer(Modifier.width(12.dp))
+            Eyebrow(d.label, color = if (selected) Palette.Ink else Palette.Ink2, size = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun Main(
+    state: UiState,
+    repo: RouterRepository,
+    nav: NavState,
+    schedules: ScheduleController?,
+    platformControls: (@Composable () -> Unit)?,
+    onMenu: (() -> Unit)?,
+    modifier: Modifier,
+) {
     var quick by remember { mutableStateOf<ULong?>(null) }
     val onQuick: (ULong) -> Unit = { m -> if (state.settings.confirmQuick) quick = m else repo.applyBands(m) }
     quick?.let { m ->
@@ -120,22 +194,30 @@ private fun Main(state: UiState, repo: RouterRepository, tab: Tab, schedules: Sc
         )
     }
     Column(modifier.fillMaxSize()) {
-        Header(state)
+        Header(state, nav.current.label, onMenu)
         if (state.busy != null) Working() else Hairline()
+        CellLockBanner(state, repo)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                Tab.SIGNAL -> SignalScreen(state, onQuick, repo::dismissAction)
-                Tab.BANDS -> BandsScreen(state, repo)
-                Tab.AIM -> AimScreen(state, repo)
-                Tab.SCHEDULE -> ScheduleScreen(state, schedules)
-                Tab.SETTINGS -> SettingsScreen(state, repo, platformControls)
+            when (nav.current) {
+                Destination.SIGNAL -> {
+                    val serving = state.cells.firstOrNull { it.serving && it.rat == rbs.model.Rat.LTE } ?: state.cells.firstOrNull { it.serving }
+                    val line = serving?.let { c -> listOfNotNull(towerName(c), repo.distanceTo(c)?.text).joinToString(" · ") }
+                    SignalScreen(state, onQuick, repo::dismissAction, line)
+                }
+                Destination.AIM -> AimScreen(state, repo)
+                Destination.BANDS -> BandsScreen(state, repo)
+                Destination.TOWERS -> TowersScreen(state, repo)
+                Destination.FAILOVER -> FailoverScreen(state, repo) { nav.go(Destination.TOWERS) }
+                Destination.SCHEDULE -> ScheduleScreen(state, schedules)
+                Destination.SETUP -> SettingsScreen(state, repo, platformControls)
+                Destination.ABOUT -> AboutScreen(state)
             }
         }
     }
 }
 
 @Composable
-private fun Header(state: UiState) {
+private fun Header(state: UiState, title: String, onMenu: (() -> Unit)?) {
     val (status, word, detail) = when (val c = state.conn) {
         Conn.Connecting -> Triple(Status.WORKING, "Connecting", "${state.settings.host}:${state.settings.port}")
         Conn.Online -> Triple(if (state.snapshot?.sys?.hasService == false) Status.ALERT else Status.LIVE, "Online", state.settings.host)
@@ -147,15 +229,22 @@ private fun Header(state: UiState) {
         null -> word
     }
     Row(
-        Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().height(48.dp).padding(start = if (onMenu != null) 4.dp else 16.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onMenu != null) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onMenu), contentAlignment = Alignment.Center) {
+                Icon(AppIcons.Menu, contentDescription = "Open menu", tint = Palette.Ink, modifier = Modifier.size(22.dp))
+            }
+            Display(title, 17.sp)
+            Spacer(Modifier.width(12.dp))
+        }
         StatusDot(if (state.busy != null) Status.WORKING else status)
         Spacer(Modifier.width(10.dp))
         Eyebrow(label, color = Palette.Ink, size = 13.sp)
         Spacer(Modifier.width(10.dp))
         Num(detail, 12.sp, Modifier.weight(1f), color = Palette.Ink3)
         Spacer(Modifier.width(10.dp))
-        Num(state.status.model ?: "--", 12.sp, Modifier.widthIn(max = 120.dp), color = Palette.Ink2)
+        if (onMenu == null) Num(state.status.model ?: "--", 12.sp, Modifier.widthIn(max = 120.dp), color = Palette.Ink2)
     }
 }

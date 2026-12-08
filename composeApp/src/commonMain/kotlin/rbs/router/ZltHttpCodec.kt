@@ -21,7 +21,7 @@ object ZltHttpCodec {
     val STATUS_KEYS = listOf(
         "rsrp", "rsrq", "sinr", "rssi", "lte_rsrp", "lte_rsrq", "lte_rssi", "lte_sinr", "lte_snr", "snr",
         "phy_cell_id", "lte_pci", "pci", "nv_pci", "nv_arfcn", "uarfcnlte", "lte_earfcn", "earfcn", "dl_earfcn",
-        "lte_band", "band", "current_band", "cell_id", "lte_ci", "enode_id", "lac_code", "tac",
+        "lte_band", "band", "current_band", "cell_id", "lte_ci", "enode_id", "lac_code", "tac", "ngbr_cell_info",
         "network_type", "network_provider", "plmn", "lte_plmn", "modem_main_state", "signalbar",
         "bearer_preference", "net_select", "current_network_mode", "lte_band_lock", "band_selection", "lock_band",
         "tz_lte_band_lock", "lte_support_band", "support_lte_band", "tz_band_lock_list",

@@ -20,15 +20,22 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import rbs.router.Conn
 import rbs.router.RouterBackendFactory
+import rbs.router.NetServices
 import rbs.router.RouterDiscovery
+import rbs.widget.Guard
+import rbs.widget.GuardNotify
 import rbs.router.RouterRepository
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import rbs.schedule.ScheduleAndroid
+import androidx.activity.compose.BackHandler
 import rbs.ui.App
+import rbs.ui.NavState
 import rbs.ui.themeColors
 import rbs.ui.Body
 import rbs.ui.Palette
@@ -39,6 +46,10 @@ import rbs.widget.LiveWidget
 import rbs.widget.LiveWidgetService
 import rbs.widget.RbsWidget
 import rbs.widget.WidgetCache
+
+object NavHolder {
+    val nav = NavState()
+}
 
 object RepoHolder {
     @Volatile
@@ -53,25 +64,37 @@ object RepoHolder {
             routerDetector = { adbPort, httpPort ->
                 RouterDiscovery.detectOnLan(adbPort, httpPort)?.let { it.host to it.mode }
             },
+            services = NetServices.services(onGuardEvent = { e -> GuardNotify.post(context.applicationContext, e.text) }),
         ).also { repo = it }
     }
 }
 
 class MainActivity : ComponentActivity() {
+    private val extraSettings: @Composable () -> Unit = { LiveWidgetControls() }
+
     private val repo by lazy { RepoHolder.get(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT), SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         setContent {
-            val theme = repo.state.collectAsState().value.settings.theme
+            val themeFlow = remember { repo.state.map { it.settings.theme }.distinctUntilChanged() }
+            val theme = themeFlow.collectAsState(repo.state.value.settings.theme).value
             val dark = themeColors(theme).dark
             LaunchedEffect(dark) {
                 val t = android.graphics.Color.TRANSPARENT
                 val bar = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
                 enableEdgeToEdge(bar, bar)
             }
-            App(repo, ScheduleAndroid.controller(applicationContext)) { LiveWidgetControls() }
+            val schedules = remember { ScheduleAndroid.controller(applicationContext) }
+            BackHandler(enabled = NavHolder.nav.canGoBack) { NavHolder.nav.back() }
+            App(repo, schedules, extraSettings, NavHolder.nav)
+        }
+        lifecycleScope.launch {
+            repo.state.map { it.settings.cell.guardOn }.distinctUntilChanged().collect { on ->
+                if (on) askNotifications()
+                Guard.sync(applicationContext, on)
+            }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -105,6 +128,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        repo.setFast(false)
         repo.stop(OWNER)
         super.onStop()
     }

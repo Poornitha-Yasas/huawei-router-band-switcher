@@ -187,7 +187,7 @@ class LiveWidgetService : Service() {
         const val ACTION_STOP = "rbs.widget.STOP_LIVE"
         const val OWNER = "live"
         const val INTERVAL_MS = 3_000L
-        const val FORCE_MS = 8_000L
+        const val FORCE_MS = 20_000L
 
         @Volatile
         var running = false
@@ -197,6 +197,9 @@ class LiveWidgetService : Service() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) LiveWidget.start(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            LiveWidget.start(context)
+            Guard.syncFromSettings(context)
+        }
     }
 }

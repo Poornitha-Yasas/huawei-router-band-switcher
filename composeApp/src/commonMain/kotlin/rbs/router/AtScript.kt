@@ -37,6 +37,7 @@ object AtScript {
         "/dev/ttyUSB0",
         "/dev/ttyUSB3",
         "/dev/smd7",
+        "/dev/smd11",
         "/dev/at_mdm0",
     )
 
